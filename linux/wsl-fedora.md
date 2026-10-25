@@ -72,9 +72,9 @@ sudo ln -sf /mnt/c/Windows/Fonts/* /usr/share/fonts/win11/ 2>/dev/null || true
 sudo fc-cache -fv
 
 python3 -m pip config set global.index-url https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple
-python3 -m pip install --user ipdb pysnooper neovim ply pyverilog ijson cryptography pygments
 python3 -m pip uninstall -y cmake-language-server cmakelang pyright pylint tclint vim-vint \
     scons yapf autopep8 black you-get cppman fonttools sphinx sphinx-rtd-theme
+python3 -m pip install --user ipdb pysnooper neovim ply pyverilog ijson cryptography pygments
 pipx install cmake-language-server cmakelang
 pipx install pyright
 pipx install pylint
