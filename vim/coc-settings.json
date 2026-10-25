@@ -2,7 +2,15 @@
     "languageserver": {
         "icl": {
             "command": "icl-lsp",
-            "filetypes": ["icl"]
+            "filetypes": [
+                "icl"
+            ]
+        },
+        "pdl": {
+            "command": "pdl-lsp",
+            "filetypes": [
+                "pdl"
+            ]
         },
         "assembly": {
             "command": "asm-lsp",
