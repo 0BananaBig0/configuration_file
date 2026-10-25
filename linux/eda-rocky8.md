@@ -73,10 +73,23 @@ rm font -rf
 mkdir ~/.config/pip -p
 echo '[global]' > ~/.config/pip/pip.conf
 echo 'index-url = https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple' >> ~/.config/pip/pip.conf
-sudo python3.12 -m pip install --upgrade pip --prefix=/data/bosios/python
-sudo python3.12 -m pip install scons pylint cmakelang cmake-language-server pyright \
-                       cppman you-get sphinx sphinx-rtd-theme vim-vint black \
-                       pysnooper tclint distro --prefix=/data/bosios/python
+python3.12 -m pip install --upgrade pip --user
+python3.12 -m pip install --user ipdb pysnooper neovim ply pyverilog ijson cryptography pygments pipx
+pipx install cmake-language-server cmakelang
+pipx install pyright
+pipx install pylint
+pipx install tclint
+pipx install vim-vint
+pipx install scons
+pipx install pylint
+pipx install yapf
+pipx install autopep8
+pipx install black
+pipx install you-get
+pipx install cppman
+pipx install fonttools
+pipx install sphinx
+pipx inject sphinx sphinx-rtd-theme      # ← theme must live in sphinx's own venv
 
 sudo dnf config-manager --set-enabled powertools
 sudo dnf install -y perl-AnyEvent perl-Data-Dump perl-JSON perl-Moose perl-PadWalker perl-Scalar-List-Utils
