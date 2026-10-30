@@ -32,9 +32,7 @@ augroup Auto_Set_FileType_Group
   autocmd BufNewFile,BufRead *.launch,*.qrc,*.conf setlocal filetype=xml
   autocmd BufNewFile,BufRead *.v setlocal filetype=verilog
   autocmd BufNewFile,BufRead *.tessent_startup,*.dofile setlocal filetype=tcl
-  autocmd BufNewFile,BufRead *.pdl,*.pdl.* setlocal filetype=pdl
   autocmd BufNewFile,BufRead *.stil setlocal filetype=stil
-  autocmd BufNewFile,BufRead *.icl setlocal filetype=icl
 augroup END
 
 
