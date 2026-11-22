@@ -28,17 +28,39 @@
             "command": "svlangserver",
             "filetypes": [
                 "systemverilog",
-                "vhdl",
                 "verilog"
+            ],
+            "disabledFeatures": [
+                "documentFormatting",
+                "documentRangeFormatting",
+                "documentOnTypeFormatting"
             ],
             "settings": {
                 "systemverilog.includeIndexing": [
                     "**/*.{v,sv,svh}"
                 ],
                 "systemverilog.excludeIndexing": [],
-                "systemverilog.launchConfiguration": "verilator --lint-only --language 1364-2005",
-                "systemverilog.formatCommand": "verible-verilog-format --column_limit=80 --indentation_spaces=4 --wrap_spaces=4"
+                "systemverilog.launchConfiguration": "verilator --lint-only --language 1364-2005"
             }
+        },
+        "verible": {
+            "command": "verible-verilog-ls",
+            "args": [
+                "--ruleset=default",
+                "--rules_config_search",
+                "--column_limit=80",
+                "--indentation_spaces=4",
+                "--wrap_spaces=4"
+            ],
+            "filetypes": [
+                "systemverilog",
+                "verilog"
+            ],
+            "rootPatterns": [
+                "verible.filelist",
+                ".rules.verible_lint",
+                ".git"
+            ]
         },
         "tclsp": {
             "command": "tclsp",
