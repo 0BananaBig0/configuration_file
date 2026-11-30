@@ -96,17 +96,15 @@ try
   silent! tabonly!
   silent! %bwipeout!
 
-  call QuickuiInstallKeyMapMenus()
-  let g:quickui_cheatsheet_toggle_keys = split('123456789abcdefimop', '\zs')
+  call ConfigureQuickui()
+  call QuickuiOpenKeyMapCheatsheet()
+  let g:vimrc_bench_popup = popup_list()[0]
   let g:quickui_cheatsheet_folded = {}
   call writefile([printf('QuickUI fixture: %d groups, %d mappings, columns=%d',
         \ len(g:quickui_keymap_groups),
         \ eval(join(map(copy(g:quickui_keymap_groups), {_, group -> len(group[1])}), '+')),
         \ &columns)], '/dev/stdout', 'a')
   call s:Measure('quickui-expanded', 'QuickuiBuildKeyMapCheatsheet()', 100)
-  call ConfigureQuickui()
-  call QuickuiOpenKeyMapCheatsheet()
-  let g:vimrc_bench_popup = popup_list()[0]
   call QuickuiStartKeyMapCheatsheetSearch(g:vimrc_bench_popup, '/')
   call s:Measure('quickui-search-key',
         \ 'QuickuiKeyMapCheatsheetFilter(g:vimrc_bench_popup, empty(g:quickui_cheatsheet_search_input) ? "a" : "\<BS>")', 100)

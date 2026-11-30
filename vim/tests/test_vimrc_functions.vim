@@ -424,6 +424,7 @@ function! s:CheatsheetCategories() abort
   try
     let l:names = map(copy(g:quickui_keymap_groups), {_, group -> group[0]})
     call assert_true(index(l:names, 'TigerVNC') >= 0, 'TigerVNC is included in the cheatsheet')
+    call assert_true(index(l:names, 'Pi Agent') >= 0, 'Pi Agent is included in the cheatsheet')
     call assert_equal(sort(copy(l:names)), l:names, 'categories remain alphabetical')
     " A new category must not leave the last category without a usable fold key.
     for [l:index, l:name] in items(l:names)

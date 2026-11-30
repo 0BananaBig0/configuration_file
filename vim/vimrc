@@ -441,6 +441,34 @@ function! ConfigureDelayedPlugin()
           \ ['<Leader>nt', 'Toggle file tree', 'n'],
           \ ['<Leader>nc', 'Open tree at working directory', 'n'],
           \ ]])
+    " Pi Agent 1.7 CLI defaults (Linux); use /hotkeys for active bindings.
+    call add(l:groups, ['Pi Agent', [
+          \ ['<Enter>', 'Send prompt or steer current task', 'n', 'CLI'],
+          \ ['<S-Enter>/<C-j>', 'Insert a newline', 'n', 'CLI'],
+          \ ['<Tab>', 'Complete a command or path', 'n', 'CLI'],
+          \ ['<Up>/<Down>', 'Browse history at prompt edges', 'n', 'CLI'],
+          \ ['<C-g>', 'Open prompt in external editor', 'n', 'CLI'],
+          \ ['<C-v>', 'Paste from clipboard', 'n', 'CLI'],
+          \ ['<Esc>', 'Cancel or interrupt', 'n', 'CLI'],
+          \ ['<C-c>', 'Clear prompt; press twice to exit', 'n', 'CLI'],
+          \ ['<C-d>', 'Exit when prompt is empty', 'n', 'CLI'],
+          \ ['<C-z>', 'Suspend to shell (fg to return)', 'n', 'CLI'],
+          \ ['<Alt-Enter>', 'Queue a follow-up after task ends', 'n', 'CLI'],
+          \ ['<Alt-Up>', 'Restore queued messages to prompt', 'n', 'CLI'],
+          \ ['<C-l>', 'Open model selector', 'n', 'CLI'],
+          \ ['<C-p>', 'Cycle to next model', 'n', 'CLI'],
+          \ ['<C-S-p>', 'Cycle to previous model', 'n', 'CLI'],
+          \ ['<S-Tab>', 'Cycle thinking level', 'n', 'CLI'],
+          \ ['<C-t>', 'Toggle thinking blocks', 'n', 'CLI'],
+          \ ['<C-o>', 'Toggle tool output', 'n', 'CLI'],
+          \ ['<C-x>', 'Copy last reply or selection', 'n', 'CLI'],
+          \ ['<C-S-f>', 'Search transcript in fullscreen', 'n', 'CLI'],
+          \ ['<PgUp>/<PgDn>', 'Scroll transcript in fullscreen', 'n', 'CLI'],
+          \ ['/', 'Open slash-command menu', 'n', 'CLI'],
+          \ ['@', 'Find a file to add to the prompt', 'n', 'CLI'],
+          \ ['!', 'Run a shell command', 'n', 'CLI'],
+          \ ['/hotkeys', 'Show active Pi shortcuts', 'n', 'CLI'],
+          \ ]])
     call add(l:groups, ['QuickUI', [
           \ ['<Leader>qc', 'Open keymap cheatsheet', 'n'],
           \ ['<Leader>qm', 'Open menu', 'n'],
@@ -1182,7 +1210,7 @@ function! ConfigureManualLoadPlugin()
       let l:instructions = s:QuickuiSearchInstructions()
       let l:instructions_second_line = ''
     else
-      let l:instructions = '1-9/a-f/i/m/o/p: fold   z/r: fold/unfold all   gg/G: top/bottom   /?: search   n/N: next/prev'
+      let l:instructions = '1-9/a-f/i/m/o/p/P: fold   z/r: fold/unfold all   gg/G: top/bottom   /?: search   n/N: next/prev'
       let l:instructions_second_line = 'j/k/PgUp/PgDn: scroll   Space: page down   Esc/q: close'
     endif
     return [[QuickuiCheatsheetTruncate(l:instructions, l:window_width),
@@ -1324,7 +1352,7 @@ function! ConfigureManualLoadPlugin()
     if !exists('g:quickui_keymap_groups')
       call ConfigureQuickui()
     endif
-    let g:quickui_cheatsheet_toggle_keys = split('123456789abcdefimop', '\zs')
+    let g:quickui_cheatsheet_toggle_keys = split('123456789abcPdefimop', '\zs')
     let g:quickui_cheatsheet_folded = {}
     call s:QuickuiFoldAllGroups()
     let g:quickui_cheatsheet_search_active = 0
