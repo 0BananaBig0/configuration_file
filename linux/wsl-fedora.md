@@ -291,3 +291,10 @@ gpgcheck=1
 gpgkey=https://downloads.claude.ai/keys/claude-code.asc
 EOF
 sudo dnf install claude-code -y
+
+export PI_HOME="${HOME}/.local/.codex_home/pi"
+export PI_CODING_AGENT_DIR="${PI_HOME}/agent"              # 叶子目录，值原样使用
+export PI_CODING_AGENT_SESSION_DIR="${PI_HOME}/sessions"   # 会话单独拆出，备份时可跳过
+mkdir -p "${PI_HOME}/agent" "${PI_HOME}/sessions"
+curl -fsSL https://pi.dev/install.sh | sh
+pi --version        # 出版本号即成功
