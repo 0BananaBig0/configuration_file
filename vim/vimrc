@@ -1113,7 +1113,8 @@ function! ConfigureManualLoadPlugin()
   let g:quickui_show_tip = 1
   let g:quickui_color_scheme = 'system'
   function! QuickuiInstallKeyMapMenus()
-    let g:quickui_keymap_groups = deepcopy(s:shortcut_groups)
+    let g:quickui_keymap_groups = sort(deepcopy(s:shortcut_groups),
+          \ {a, b -> a[0] ==? b[0] ? 0 : a[0] <? b[0] ? -1 : 1})
   endfunction
   if exists('g:quickui_keymap_groups')
     call QuickuiInstallKeyMapMenus()
@@ -1210,7 +1211,7 @@ function! ConfigureManualLoadPlugin()
       let l:instructions = s:QuickuiSearchInstructions()
       let l:instructions_second_line = ''
     else
-      let l:instructions = '1-9/a-f/i/m/o/p/P: fold   z/r: fold/unfold all   gg/G: top/bottom   /?: search   n/N: next/prev'
+      let l:instructions = 'Category key: fold   z/r: fold/unfold all   gg/G: top/bottom   /?: search   n/N: next/prev'
       let l:instructions_second_line = 'j/k/PgUp/PgDn: scroll   Space: page down   Esc/q: close'
     endif
     return [[QuickuiCheatsheetTruncate(l:instructions, l:window_width),
@@ -1352,7 +1353,8 @@ function! ConfigureManualLoadPlugin()
     if !exists('g:quickui_keymap_groups')
       call ConfigureQuickui()
     endif
-    let g:quickui_cheatsheet_toggle_keys = split('123456789abcPdefimop', '\zs')
+    " Lowercase letters first, skipping keys used by popup controls.
+    let g:quickui_cheatsheet_toggle_keys = split('abcdefimopstuvwy0123456789', '\zs')
     let g:quickui_cheatsheet_folded = {}
     call s:QuickuiFoldAllGroups()
     let g:quickui_cheatsheet_search_active = 0

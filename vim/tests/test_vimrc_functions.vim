@@ -418,14 +418,27 @@ endfunction
 function! s:CheatsheetCategories() abort
   call popup_clear()
   let g:quickui_cheatsheet_folded = {'obsolete': 1}
-  call QuickuiOpenKeyMapCheatsheet()
-  call assert_false(has_key(g:quickui_cheatsheet_folded, 'obsolete'), 'opening resets old fold state')
-  let l:winid = popup_list()[0]
+  let l:columns = &columns
   try
+    set columns=180
+    call QuickuiOpenKeyMapCheatsheet()
+    let l:winid = popup_list()[0]
+    call assert_false(has_key(g:quickui_cheatsheet_folded, 'obsolete'), 'opening resets old fold state')
+    let l:grid = [
+          \ ['[a]+ AsyncRun', '[b]+ AutoVerilog', '[c]+ Bookmarks', '[d]+ Claude',
+          \  '[e]+ COC', '[f]+ Codex', '[i]+ General'],
+          \ ['[m]+ Git', '[o]+ InterestingWords', '[p]+ Markdown', '[s]+ NERDCommenter',
+          \  '[t]+ NERDTree', '[u]+ Pi Agent', '[v]+ QuickUI'],
+          \ ['[w]+ Search', '[y]+ TigerVNC', '[0]+ Vimspector', '[1]+ Vista',
+          \  '[2]+ VisualMulti', '[3]+ WhichKey'],
+          \ ]
+    let l:expected = []
+    for l:row in l:grid
+      call add(l:expected, trim(join(map(l:row, {_, cell -> printf('%-24s', cell)}), ''), ' ', 2))
+    endfor
+    call assert_equal(l:expected, getbufline(winbufnr(l:winid), 4, 6),
+          \ 'categories render in aligned alphabetical rows with the approved fold keys')
     let l:names = map(copy(g:quickui_keymap_groups), {_, group -> group[0]})
-    call assert_true(index(l:names, 'TigerVNC') >= 0, 'TigerVNC is included in the cheatsheet')
-    call assert_true(index(l:names, 'Pi Agent') >= 0, 'Pi Agent is included in the cheatsheet')
-    call assert_equal(sort(copy(l:names)), l:names, 'categories remain alphabetical')
     " A new category must not leave the last category without a usable fold key.
     for [l:index, l:name] in items(l:names)
       let l:key = get(g:quickui_cheatsheet_toggle_keys, l:index, '?')
@@ -447,6 +460,7 @@ function! s:CheatsheetCategories() abort
     endfor
   finally
     call popup_clear()
+    let &columns = l:columns
   endtry
 endfunction
 
