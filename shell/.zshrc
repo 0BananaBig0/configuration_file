@@ -159,12 +159,12 @@ zinit snippet OMZP::gitignore
 
 # 加载zsh-users和zdharma-continumm的插件
 zinit wait lucid for \
- atinit"ZINIT[COMPINIT_OPTS]=-C; zicompinit; zicdreplay" \
-    zdharma-continuum/fast-syntax-highlighting \
- blockf \
-    zsh-users/zsh-completions \
- atload"!_zsh_autosuggest_start" \
-    zsh-users/zsh-autosuggestions
+    atinit"ZINIT[COMPINIT_OPTS]=-C; zicompinit; zicdreplay" \
+        zdharma-continuum/fast-syntax-highlighting \
+    blockf \
+        zsh-users/zsh-completions \
+    atload"!_zsh_autosuggest_start" \
+        zsh-users/zsh-autosuggestions
 zinit ice wait lucid
 zinit load zdharma-continuum/history-search-multi-word
 
@@ -177,5 +177,12 @@ zinit light junegunn/fzf
 #This is my personal zshell envirnoment plugin, I create it on my github
 #I use it to delay loading my zshell envirnoment so that I can open the
 #terminal as fast as possible
-zinit ice wait='1' lucid
+# In ~/.zshrc, after Zinit has been initialized.
+if [[ -o interactive && -z ${ZSH_EXECUTION_STRING-} ]]; then
+    # Normal interactive terminal: keep deferred loading.
+    zinit ice wait='1' lucid
+else
+    # A shell executing a -c command: load synchronously.
+    zinit ice lucid
+fi
 zinit light 0BananaBig0/ubuntu18_zsh_configure
