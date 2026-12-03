@@ -243,18 +243,12 @@ function! ConfigureDelayedPlugin()
           \ ['<M-t>', 'Open new tab', 'n', 'N/I/T'],
           \ ['<LocalLeader>b', 'Close tab and go back', 'n'],
           \ ['<M-b>', 'Close tab and go back', 'n', 'N/I/T'],
-          \ ['<C-M-h>', 'Go to previous tab', 'n'],
-          \ ['<C-M-l>', 'Go to next tab', 'n'],
-          \ ['<C-M-h>', 'Go to previous tab', 'i'],
-          \ ['<C-M-l>', 'Go to next tab', 'i'],
-          \ ['<C-M-j>', 'Go to previous tab', 'n'],
-          \ ['<C-M-k>', 'Go to next tab', 'n'],
-          \ ['<C-M-j>', 'Go to previous tab', 'i'],
-          \ ['<C-M-k>', 'Go to next tab', 'i'],
-          \ ['<M-S-h>', 'Move tab left', 'n'],
-          \ ['<M-S-l>', 'Move tab right', 'n'],
-          \ ['<M-S-h>', 'Move tab left', 'i'],
-          \ ['<M-S-l>', 'Move tab right', 'i'],
+          \ ['<C-M-h>', 'Go to previous tab', 'n', 'N/I/T'],
+          \ ['<C-M-l>', 'Go to next tab', 'n', 'N/I/T'],
+          \ ['<C-M-j>', 'Go to previous tab', 'n', 'N/I/T'],
+          \ ['<C-M-k>', 'Go to next tab', 'n', 'N/I/T'],
+          \ ['<M-S-h>', 'Move tab left', 'n', 'N/I/T'],
+          \ ['<M-S-l>', 'Move tab right', 'n', 'N/I/T'],
           \ ['<M-1>', 'Go to tab 1', 'n', 'N/I/T'],
           \ ['<M-2>', 'Go to tab 2', 'n', 'N/I/T'],
           \ ['<M-3>', 'Go to tab 3', 'n', 'N/I/T'],
@@ -2587,14 +2581,20 @@ function! SetGeneralKeyMaps()
   noremap <M-S-l> :<C-u>call MoveTabL()<CR>
   inoremap <M-S-h> <C-o>:call MoveTabH()<CR>
   inoremap <M-S-l> <C-o>:call MoveTabL()<CR>
+  tnoremap <M-S-h> <C-w>:call MoveTabH()<CR>
+  tnoremap <M-S-l> <C-w>:call MoveTabL()<CR>
   noremap <C-M-h> gT
-  noremap <C-M-j> gT
-  noremap <C-M-l> gt
-  noremap <C-M-k> gt
   inoremap <C-M-h> <C-o>gT
+  tnoremap <C-M-h> <C-w>:tabprevious<CR>
+  noremap <C-M-j> gT
   inoremap <C-M-j> <C-o>gT
+  tnoremap <C-M-j> <C-w>:tabprevious<CR>
+  noremap <C-M-l> gt
   inoremap <C-M-l> <C-o>gt
+  tnoremap <C-M-l> <C-w>:tabnext<CR>
+  noremap <C-M-k> gt
   inoremap <C-M-k> <C-o>gt
+  tnoremap <C-M-k> <C-w>:tabnext<CR>
   inoremap <C-S-V> <C-R>+
   function! GetCurrentBufferDirectory() abort
     if &filetype ==# 'netrw'

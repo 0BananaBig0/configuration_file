@@ -57,6 +57,30 @@ function! s:TerminalTabs() abort
   call assert_false(bufexists(l:closed), 'closing a tab terminates its tracked terminal')
 endfunction
 
+function! s:TerminalTabMappings() abort
+  let l:terminal = term_start('/bin/cat', {'curwin': 1, 'term_kill': 'term'})
+  let l:terminal_win = win_getid()
+  tabnew
+  tabnew
+
+  for [l:key, l:target] in [['<C-M-h>', 3], ['<C-M-j>', 3],
+        \ ['<C-M-l>', 2], ['<C-M-k>', 2]]
+    call win_gotoid(l:terminal_win)
+    call assert_equal('t', mode(), 'switch tabs from a live terminal')
+    call feedkeys(eval('"\' . l:key . '"'), 'xt')
+    call assert_equal(l:target, tabpagenr(), 'switch tabs with ' . l:key)
+  endfor
+
+  call win_gotoid(l:terminal_win)
+  for [l:key, l:start, l:target] in [['<M-S-h>', '0', 3], ['<M-S-l>', '$', 1]]
+    execute 'tabmove ' . l:start
+    call assert_equal('t', mode(), 'move a live terminal tab')
+    call feedkeys(eval('"\' . l:key . '"'), 'xt')
+    call assert_equal(l:target, tabpagenr(), 'move the tab with ' . l:key)
+    call assert_equal(l:terminal, bufnr(), 'moving a tab keeps its terminal focused')
+  endfor
+endfunction
+
 function! s:SoleTerminalWindow() abort
   " The last-window case must exit a child Vim, not the test runner.
   let l:child = s:fixtures . '/toggle-last-terminal.vim'
@@ -1344,7 +1368,7 @@ function! s:SystemVerilogBuild() abort
 endfunction
 
 try
-  for s:check in ['TerminalTabs', 'SoleTerminalWindow', 'MultipleTerminals', 'QuitPreservesSource', 'CancelledQuit', 'DebuggerCommands', 'DebuggerLaunch', 'DebuggerLayout', 'DebuggerWindowClosing', 'LazyPlugins', 'CheatsheetCategories', 'CheatsheetSearch', 'CheatsheetWidths', 'CodeBlockNames', 'CodeBlockFiletypes', 'CodeBlockDeclarations', 'WindowDirectoryContext', 'BufferDirectoryTypes', 'NativeHelpers', 'WorkspaceTransitions', 'AsyncRunPaths', 'InterpreterCommands', 'BuildCommands', 'ProjectBuildsForAllFiletypes', 'BuildRoutingIgnoresFilenames', 'ProjectExecutableLocations', 'ProjectBuilds', 'SystemVerilogBuild']
+  for s:check in ['TerminalTabs', 'TerminalTabMappings', 'SoleTerminalWindow', 'MultipleTerminals', 'QuitPreservesSource', 'CancelledQuit', 'DebuggerCommands', 'DebuggerLaunch', 'DebuggerLayout', 'DebuggerWindowClosing', 'LazyPlugins', 'CheatsheetCategories', 'CheatsheetSearch', 'CheatsheetWidths', 'CodeBlockNames', 'CodeBlockFiletypes', 'CodeBlockDeclarations', 'WindowDirectoryContext', 'BufferDirectoryTypes', 'NativeHelpers', 'WorkspaceTransitions', 'AsyncRunPaths', 'InterpreterCommands', 'BuildCommands', 'ProjectBuildsForAllFiletypes', 'BuildRoutingIgnoresFilenames', 'ProjectExecutableLocations', 'ProjectBuilds', 'SystemVerilogBuild']
     try
       call call(function('s:' . s:check), [])
     catch
