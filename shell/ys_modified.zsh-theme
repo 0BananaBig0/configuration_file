@@ -57,8 +57,8 @@ virtenv_prompt() {
   echo "${YS_THEME_VIRTUALENV_PROMPT_PREFIX}${VIRTUAL_ENV:t}${YS_THEME_VIRTUALENV_PROMPT_SUFFIX}"
 }
 
-# Zsh displays C:<status> only after a command fails.
-local exit_code="%(?,,C:%{$fg[red]%}%?%{$reset_color%})"
+# Zsh displays the leading space and C:<status> only after a command fails.
+local exit_code="%(?,, C:%{$fg[red]%}%?%{$reset_color%})"
 
 # First line shows user@host, directory, VCS, virtualenv, time, and exit status.
 # Adjacent quoted segments form one string, with a newline before the input line.
@@ -70,5 +70,5 @@ PROMPT="%{$terminfo[bold]$fg[blue]%}#%{$reset_color%}"\
 "%{$terminfo[bold]$fg[blue]%}[%{$terminfo[bold]$fg[cyan]%}%D{%m/%d/%Y}"\
 "%{$terminfo[bold]$fg[blue]%}-%{$terminfo[bold]$fg[cyan]%}%D{%a}%f"\
 "%{$terminfo[bold]$fg[blue]%}-%{$terminfo[bold]$fg[cyan]%}%D{%H:%M:%S}"\
-"%{$terminfo[bold]$fg[blue]%}]%{$reset_color%} $exit_code"$'\n'\
+"%{$terminfo[bold]$fg[blue]%}]%{$reset_color%}$exit_code"$'\n'\
 "%{$terminfo[bold]$fg[yellow]%}$ %{$reset_color%}"
