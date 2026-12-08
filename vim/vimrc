@@ -2379,6 +2379,8 @@ function! SetGeneralKeyMaps()
       endif
     elseif &filetype=='vim'
       source ~/.vim/vimrc
+    elseif &filetype=='markdown'
+      CocCommand markdown-preview-enhanced.openPreview
     else
       let l:compile_exec = ':AsyncRun -cwd=$(VIM_FILEDIR) -strip -rows=3 -listed=1 -hidden=1 -focus=0 -post=call\ JumpToTerm()'
       let l:build_info = {}
@@ -2419,8 +2421,6 @@ function! SetGeneralKeyMaps()
       elseif &filetype=='verilog' || &filetype=='systemverilog'
         exec l:compile_exec.l:cpp_compilation.' && vvp '.shellescape(expand('%:t:r').'.out', 1)
               \.' && gtkwave '.shellescape(expand('%:t:r').'.vcd', 1)
-      elseif &filetype=='markdown'
-        CocCommand markdown-preview-enhanced.openPreview
       elseif ((&filetype=='c' || &filetype=='cpp') && expand('%:e')!~'^h.*') || &filetype=='cuda'
         exec l:compile_exec.l:cpp_compilation.' && '.shellescape('./'.l:program_name, 1)
       endif
@@ -2441,6 +2441,8 @@ function! SetGeneralKeyMaps()
             \   && expand('%:e')!~'^h.*')
         exec l:compile_only.l:cpp_compilation
       endif
+    elseif &filetype=='markdown'
+      CocCommand markdown-preview-enhanced.openPreview
     endif
   endfunction
   noremap <LocalLeader><F4> :<C-u>vert diffsplit<Space>
