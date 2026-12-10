@@ -387,3 +387,51 @@ loginctl show-user "$(id -un)" -p Linger
 # ===== 7. 启用并立刻起一次 =====
 systemctl --user daemon-reload
 systemctl --user enable --now hapi-hub
+
+# ===== 8.1 复用变量（新开终端也能直接跑） =====
+export HAPI_HOME=/home/banana/.local/.codex_home/.hapi
+HAPI_BIN="$(readlink -f "$(command -v hapi)")"
+RUNNER_UNIT="$HOME/.config/systemd/user/hapi-runner.service"
+
+# hub 必须已经在跑，runner 才连得上
+systemctl --user is-active --quiet hapi-hub || { echo "hub 没在跑，先执行上一轮第 7 步"; exit 1; }
+
+# ===== 8.2 清掉可能存在的「手动 detached runner」，避免和 systemd 抢锁 =====
+# 只在 unit 尚未 active 时停；已 active 就留给下面的 restart 刷新环境
+if ! systemctl --user is-active --quiet hapi-runner; then
+  hapi runner stop 2>/dev/null || true
+  echo "→ 已清理手动 runner（hapi runner stop 会保留已有会话）"
+else
+  echo "→ runner 已由 systemd 管理，跳过 stop"
+fi
+
+# ===== 8.3 写 unit =====
+mkdir -p "$(dirname "$RUNNER_UNIT")"
+cat > "$RUNNER_UNIT" <<EOF
+[Unit]
+Description=HAPI runner
+After=network.target hapi-hub.service
+
+[Service]
+Type=simple
+Environment=HAPI_HOME=$HAPI_HOME
+Environment=HOME=$HOME
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=HAPI_RUNNER_SUPERVISED=1
+ExecStart=$HAPI_BIN runner start-sync
+KillMode=process
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+echo "unit → $RUNNER_UNIT"
+
+# 想限制可浏览/派生会话的目录，把上行改成（可重复）：
+# ExecStart=$HAPI_BIN runner start-sync --workspace-root /home/banana/your-project
+
+# ===== 8.4 启用（restart 而非 enable --now：保证重跑时也用新环境重新 fork） =====
+systemctl --user daemon-reload
+systemctl --user enable hapi-runner
+systemctl --user restart hapi-runner
