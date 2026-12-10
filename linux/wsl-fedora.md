@@ -298,3 +298,92 @@ export PI_CODING_AGENT_SESSION_DIR="${PI_HOME}/sessions"   # 会话单独拆出�
 mkdir -p "${PI_HOME}/agent" "${PI_HOME}/sessions"
 curl -fsSL https://pi.dev/install.sh | sh
 pi --version        # 出版本号即成功
+
+# install hapi
+sudo npm install -g @twsxtd/hapi@0.37.3 --registry=https://registry.npmjs.org
+# win 11
+New-NetFirewallRule -DisplayName "HAPI (3006)" -Direction Inbound -Protocol TCP -LocalPort 3006 -Action Allow
+
+# ===== 0. 变量与前置检查 =====
+ps -p 1 -o comm= | grep -q systemd || { echo "systemd 没启用，先配 /etc/wsl.conf [boot] systemd=true"; exit 1; }
+command -v hapi >/dev/null || { echo "hapi 没装或不在 PATH"; exit 1; }
+
+export HAPI_HOME=/home/banana/.local/.codex_home/.hapi
+OLD_HOME="$HOME/.hapi"
+NEW_HOME="$HAPI_HOME"
+HAPI_BIN="$(readlink -f "$(command -v hapi)")"
+UNIT="$HOME/.config/systemd/user/hapi-hub.service"
+
+echo "HAPI_BIN = $HAPI_BIN"
+echo "新目录   = $NEW_HOME"
+
+# ===== 1. 先停掉正在跑的 hub（搬 SQLite 前必须停） =====
+systemctl --user stop hapi-hub 2>/dev/null || true
+if ss -lntp 2>/dev/null | grep -q ':3006'; then
+  echo "⚠️ 3006 仍被占用 —— 多半是终端里手跑的 hapi hub，请去那个窗口 Ctrl+C，再重跑本段"
+  exit 1
+fi
+
+# ===== 2. 建新目录 + 条件搬迁 =====
+mkdir -p "$NEW_HOME"
+chmod 700 "$NEW_HOME"
+
+if [ -f "$NEW_HOME/settings.json" ]; then
+  echo "→ 新目录已有 settings.json（之前搬过），跳过搬迁，token 保持原样"
+elif [ -f "$OLD_HOME/settings.json" ]; then
+  cp -a "$OLD_HOME/." "$NEW_HOME/"
+  echo "→ 已搬：$OLD_HOME → $NEW_HOME（settings.json / hapi.db / runner.state.json / logs 全部带走）"
+elif [ -d "$OLD_HOME" ]; then
+  echo "→ 旧目录存在但没有 settings.json，按全新初始化处理"
+else
+  echo "→ 旧目录 $OLD_HOME 不存在，全新初始化；首次启动会生成新 token，手机 PWA 需重新登录"
+fi
+
+# ===== 3. 用 node 合并写 settings.json（保留 cliApiToken，不手改文件） =====
+node - <<'NODE'
+const fs = require('fs');
+const p = process.env.HAPI_HOME + '/settings.json';
+let s = {};
+try { s = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) {}
+s['$schema'] = 'https://hapi.run/docs/schemas/settings.schema.json';
+s.listenHost = '0.0.0.0';
+s.listenPort = 3006;
+fs.writeFileSync(p, JSON.stringify(s, null, 2) + '\n');
+console.log('settings.json 写好，token:', s.cliApiToken ? '已保留' : '首次启动生成');
+NODE
+chmod 600 "$NEW_HOME/settings.json"
+
+# ===== 4. HAPI_HOME 写进 shell（幂等：先删旧行再追加） =====
+{ grep -v '^export HAPI_HOME=' "$HOME/.bashrc" || true; } > "$HOME/.bashrc.tmp"
+mv "$HOME/.bashrc.tmp" "$HOME/.bashrc"
+echo "export HAPI_HOME=$HAPI_HOME" >> "$HOME/.bashrc"
+echo "$HAPI_HOME 已写入 ~/.bashrc；当前 shell 也已 export"
+
+# ===== 5. 写 systemd user unit（不加 --relay，走 VPN 私网） =====
+mkdir -p "$(dirname "$UNIT")"
+cat > "$UNIT" <<EOF
+[Unit]
+Description=HAPI hub
+After=network.target
+
+[Service]
+Type=simple
+Environment=HAPI_HOME=$HAPI_HOME
+Environment=HOME=$HOME
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=$HAPI_BIN hub
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+echo "unit → $UNIT"
+
+# ===== 6. linger：让用户级服务在没有登录会话时也常驻 =====
+sudo loginctl enable-linger "$(id -un)"
+loginctl show-user "$(id -un)" -p Linger
+
+# ===== 7. 启用并立刻起一次 =====
+systemctl --user daemon-reload
+systemctl --user enable --now hapi-hub
