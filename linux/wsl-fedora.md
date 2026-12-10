@@ -308,8 +308,8 @@ New-NetFirewallRule -DisplayName "HAPI (3006)" -Direction Inbound -Protocol TCP 
 ps -p 1 -o comm= | grep -q systemd || { echo "systemd 没启用，先配 /etc/wsl.conf [boot] systemd=true"; exit 1; }
 command -v hapi >/dev/null || { echo "hapi 没装或不在 PATH"; exit 1; }
 
-export HAPI_HOME=/home/banana/.local/.codex_home/.hapi
-OLD_HOME="$HOME/.hapi"
+export HAPI_HOME=/home/banana/.local/.codex_home/hapi
+OLD_HOME="$HOME/hapi"
 NEW_HOME="$HAPI_HOME"
 HAPI_BIN="$(readlink -f "$(command -v hapi)")"
 UNIT="$HOME/.config/systemd/user/hapi-hub.service"
@@ -342,7 +342,7 @@ fi
 # ===== 3. 用 node 合并写 settings.json（保留 cliApiToken，不手改文件） =====
 node - <<'NODE'
 const fs = require('fs');
-const p = process.env.HAPI_HOME + '/settings.json';
+const p = process.envhapi_HOME + '/settings.json';
 let s = {};
 try { s = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) {}
 s['$schema'] = 'https://hapi.run/docs/schemas/settings.schema.json';
@@ -389,7 +389,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now hapi-hub
 
 # ===== 8.1 复用变量（新开终端也能直接跑） =====
-export HAPI_HOME=/home/banana/.local/.codex_home/.hapi
+export HAPI_HOME=/home/banana/.local/.codex_home/hapi
 HAPI_BIN="$(readlink -f "$(command -v hapi)")"
 RUNNER_UNIT="$HOME/.config/systemd/user/hapi-runner.service"
 
