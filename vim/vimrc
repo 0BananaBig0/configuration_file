@@ -141,6 +141,17 @@ noremap <Leader>per :<C-u>colorscheme dracula<CR>
 
 
 
+function! s:StartTerminal(directory, finish) abort
+  let t:term_buf = term_start(&shell, {
+        \ 'curwin': 1,
+        \ 'norestore': 1,
+        \ 'term_finish': a:finish,
+        \ 'term_kill': 'term',
+        \ 'cwd': a:directory,
+        \ })
+  setlocal nonumber norelativenumber
+endfunction
+
 function! ConfigureDelayedPlugin()
   " Replay the FileType event for every window WITHOUT moving the cursor, the
   " current window or the current tab page.
@@ -1099,16 +1110,7 @@ function! ConfigureDelayedPlugin()
         " If no terminal buffer exists, open a new terminal at the bottom with the specified height
         let l:terminal_directory = GetCurrentBufferDirectory()
         exec 'belowright ' . a:height . ' new'
-        let l:terminal_options = {
-              \ 'curwin': 1,
-              \ 'norestore': 1,
-              \ 'term_finish': 'open',
-              \ 'term_kill': 'term',
-              \ 'cwd': l:terminal_directory,
-              \ }
-        let t:term_buf = term_start(&shell, l:terminal_options)
-        " 'number' is window-local: force it off right after the terminal is created
-        setlocal nonumber norelativenumber
+        call s:StartTerminal(l:terminal_directory, 'open')
         exec 'resize ' . a:height
       endif
       if &buftype ==# 'terminal' && !exists('b:asyncrun_bid')
@@ -1390,12 +1392,8 @@ function! ConfigureManualLoadPlugin()
           \ 'maxheight': max([6, &lines - 6]),
           \ 'resize': 1,
           \ }
-    if has('nvim')
-      call quickui#textbox#open(l:lines, l:options)
-    else
-      let l:winid = quickui#textbox#create(l:lines, l:options)
-      call popup_setoptions(l:winid, {'filter': function('QuickuiKeyMapCheatsheetFilter')})
-    endif
+    let l:winid = quickui#textbox#create(l:lines, l:options)
+    call popup_setoptions(l:winid, {'filter': function('QuickuiKeyMapCheatsheetFilter')})
   endfunction
   function! ConfigureQuickui()
     if exists('g:quickui_keymap_groups') && exists('*quickui#menu#open')
@@ -2447,6 +2445,8 @@ function! SetGeneralKeyMaps()
     let [l:build_dir, l:build_file] = s:ProjectBuildFile(l:cur_file_path, a:build_info)
     let a:build_info.project = !empty(l:build_file)
     if a:build_info.project
+      let a:build_info.build_dir = l:build_dir
+      let a:build_info.source_dir = l:cur_file_path
       let l:capture = executable('bear') ? 'bear --append -- ' : ''
       let l:jobs = get(g:, 'build_jobs', 12)
       if type(l:jobs) != v:t_number || l:jobs < 1
@@ -2509,21 +2509,24 @@ function! SetGeneralKeyMaps()
     let l:compiler = l:tool . (&filetype=='cpp' ? ' -Weffc++' : '')
     return ' cd '.shellescape(l:cur_file_path, 1).' && '.l:compiler.l:compile_single_file
   endfunction
-  function! s:ProjectLaunchCommand() abort
-    let l:source = GetCurrentBufferDirectory()
-    let l:dirs = ['build/', './', l:source.'/']
+  function! s:ProjectLaunchCommand(info) abort
+    " The build command changes into the selected build file's directory.
+    let l:dirs = ['build', '.']
+    if index([a:info.build_dir, a:info.build_dir.'/build'], a:info.source_dir) < 0
+      call add(l:dirs, a:info.source_dir)
+    endif
     let l:stem = expand('%:t:r')
     let l:choices = []
     for l:name in [l:stem.'.exe', l:stem]
       for l:dir in l:dirs
-        let l:file = shellescape(l:dir.l:name, 1)
+        let l:file = shellescape(l:dir.'/'.l:name, 1)
         call add(l:choices, '[ -f '.l:file.' ] && [ -x '.l:file.' ]; then '.l:file.';')
       endfor
     endfor
-    " Inspect outputs after the build. The source directory may also be the project root.
+    let l:globs = mapnew(l:dirs, {_, dir -> shellescape(dir, 1).'/*.exe'})
     return ' && if '.join(l:choices, ' elif ')
           \ .' else if [ -n "$ZSH_VERSION" ]; then setopt nonomatch; fi;'
-          \ .' candidate=; for file in ./build/*.exe ./*.exe '.shellescape(l:source, 1).'/*.exe; do'
+          \ .' candidate=; for file in '.join(l:globs, ' ').'; do'
           \ .' [ -f "$file" ] && [ -x "$file" ] || continue;'
           \ .' if [ -z "$candidate" ]; then candidate="$file";'
           \ .' elif [ "$candidate" -ef "$file" ]; then continue;'
@@ -2559,7 +2562,7 @@ function! SetGeneralKeyMaps()
       let l:interpreter = get({'python': 'python3', 'sh': 'bash', 'zsh': 'zsh', 'csh': 'csh',
             \ 'perl': 'perl', 'tcl': 'tclsh'}, &ignorecase ? tolower(&filetype) : &filetype, '')
       if l:build_info.project
-        call s:RunBuild(l:build_info.tools, l:compile_exec.l:cpp_compilation.s:ProjectLaunchCommand())
+        call s:RunBuild(l:build_info.tools, l:compile_exec.l:cpp_compilation.s:ProjectLaunchCommand(l:build_info))
       elseif &filetype=='markdown'
         CocCommand markdown-preview-enhanced.openPreview
       elseif &filetype=='tcl' && expand('%:t') =~? '\.\%(xdc\|dofile\|tessent_startup\)$'
@@ -2793,16 +2796,7 @@ function! SetGeneralKeyMaps()
     tabnew
     if a:mode ==# 'terminal'
       exec 'lcd ' . fnameescape(l:target_dir)
-      let l:terminal_options = {
-            \ 'curwin': 1,
-            \ 'norestore': 1,
-            \ 'term_finish': 'close',
-            \ 'term_kill': 'term',
-            \ 'cwd': l:target_dir,
-            \ }
-      let t:term_buf = term_start(&shell, l:terminal_options)
-      " 'number' is window-local: force it off right after the terminal is created
-      setlocal nonumber norelativenumber
+      call s:StartTerminal(l:target_dir, 'close')
     else
       exec 'lcd ' . fnameescape(l:previous_cwd)
       call EnterIntoWorkspaceOrFilePathIfNotInWorkspace(1, l:target_dir)

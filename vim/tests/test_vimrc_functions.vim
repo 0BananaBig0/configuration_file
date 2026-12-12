@@ -15,6 +15,38 @@ let s:build_prefix = executable('bear') ? ' && bear --append -- ' : ' && '
 call mkdir(s:fixtures . '/.git', 'p')
 call writefile(['print("test")'], s:fixtures . '/main.py')
 
+function! s:TerminalStartup() abort
+  execute 'edit ' . fnameescape(s:fixtures . '/main.py')
+  setlocal number relativenumber
+  for l:layout in ['tab', 'split']
+    if l:layout ==# 'tab'
+      call NewTab()
+    else
+      call ToggleTerminal(6)
+      call assert_equal(6, winheight(0))
+    endif
+    let l:buf = bufnr()
+    call assert_equal(l:buf, get(t:, 'term_buf', -1), l:layout)
+    call assert_equal([0, 0], [&l:number, &l:relativenumber], l:layout)
+    let l:cwd = s:fixtures . '/' . l:layout . '.cwd'
+    call term_sendkeys(l:buf, 'pwd > ' . shellescape(l:cwd) . "; exit\n")
+    let l:start = reltime()
+    while reltimefloat(reltime(l:start)) < 3
+      if l:layout ==# 'tab' ? tabpagenr('$') == 1 : term_getstatus(l:buf) =~# 'finished'
+        break
+      endif
+      sleep 10m
+    endwhile
+    call assert_equal([s:fixtures], readfile(l:cwd), l:layout)
+    if l:layout ==# 'tab'
+      call assert_equal(1, tabpagenr('$'), 'shell exit closes its terminal tab')
+    else
+      call assert_match('finished', term_getstatus(l:buf))
+      call assert_equal(l:buf, bufnr(), 'shell exit leaves the split visible')
+    endif
+  endfor
+endfunction
+
 function! s:TerminalTabs() abort
   " Catch terminal ownership that follows tab numbers instead of actual tabs.
   execute 'edit ' . fnameescape(s:fixtures . '/main.py')
@@ -1533,6 +1565,16 @@ function! s:ProjectExecutableLocations() abort
   let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
   call assert_equal("UNIQUE\n", system('cd ' . shellescape(l:root) . ' && ' . l:run),
         \ 'shared project and source directory counts only once')
+  call assert_equal(-1, stridx(l:run, l:root), 'do not probe the project directory twice')
+
+  call rename(l:root . '/Makefile', l:root . '/src/Makefile')
+  call mkdir(l:root . '/src/build')
+  for l:dir in [l:root . '/src', l:root . '/src/build']
+    execute 'edit ' . fnameescape(l:dir . '/main file.c')
+    call s:CaptureBuild('CompileAndExecute')
+    let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
+    call assert_equal(-1, stridx(l:run, l:dir), 'skip duplicate probes under nested Makefile: ' . l:dir)
+  endfor
 endfunction
 
 function! s:ProjectBuilds() abort
@@ -1704,7 +1746,7 @@ function! s:SystemVerilogBuild() abort
 endfunction
 
 try
-  for s:check in ['TerminalTabs', 'TerminalTabMappings', 'SoleTerminalWindow', 'MultipleTerminals', 'QuitPreservesSource', 'CancelledQuit', 'DebuggerCommands', 'DebuggerLaunch', 'DebuggerLayout', 'DebuggerWindowClosing', 'LazyPlugins', 'CheatsheetCategories', 'CheatsheetSearch', 'CheatsheetWidths', 'CodeBlockNames', 'CodeBlockFiletypes', 'CodeBlockDeclarations', 'WindowDirectoryContext', 'BufferDirectoryTypes', 'NativeHelpers', 'WorkspaceTransitions', 'AsyncRunPaths', 'InterpreterCommands', 'BuildCommands', 'ProjectBuildsForAllFiletypes', 'BuildRoutingIgnoresFilenames', 'ProjectExecutableLocations', 'ProjectBuilds', 'SystemVerilogBuild']
+  for s:check in ['TerminalStartup', 'TerminalTabs', 'TerminalTabMappings', 'SoleTerminalWindow', 'MultipleTerminals', 'QuitPreservesSource', 'CancelledQuit', 'DebuggerCommands', 'DebuggerLaunch', 'DebuggerLayout', 'DebuggerWindowClosing', 'LazyPlugins', 'CheatsheetCategories', 'CheatsheetSearch', 'CheatsheetWidths', 'CodeBlockNames', 'CodeBlockFiletypes', 'CodeBlockDeclarations', 'WindowDirectoryContext', 'BufferDirectoryTypes', 'NativeHelpers', 'WorkspaceTransitions', 'AsyncRunPaths', 'InterpreterCommands', 'BuildCommands', 'ProjectBuildsForAllFiletypes', 'BuildRoutingIgnoresFilenames', 'ProjectExecutableLocations', 'ProjectBuilds', 'SystemVerilogBuild']
     try
       call call(function('s:' . s:check), [])
     catch
