@@ -11,6 +11,7 @@ set noconfirm
 autocmd! Local_Autocmd_Group
 let &shell = '/bin/sh'
 let s:fixtures = tempname()
+let s:build_prefix = executable('bear') ? ' && bear --append -- ' : ' && '
 call mkdir(s:fixtures . '/.git', 'p')
 call writefile(['print("test")'], s:fixtures . '/main.py')
 
@@ -781,7 +782,7 @@ function! s:BufferDirectoryTypes() abort
   let b:netrw_curdir = l:root . '/cwd'
   call assert_equal(l:root . '/cwd', GetCurrentBufferDirectory(), 'netrw metadata takes priority over its buffer name')
   call writefile([''], l:root . '/cwd/Makefile')
-  call assert_match('cd ' . escape(shellescape(l:root . '/cwd'), '\.^$~[]*') . ' && bear --append -- make',
+  call assert_match('cd ' . escape(shellescape(l:root . '/cwd'), '\.^$~[]*') . s:build_prefix . 'make',
         \ CPPCompilation(), 'build discovery includes the current browsing directory')
   let b:netrw_curdir = l:root . '/missing'
   call assert_equal(getcwd(0), GetCurrentBufferDirectory(), 'invalid browser directory falls back to window cwd')
@@ -1018,10 +1019,10 @@ function! s:InterpreterCommands() abort
       set ignorecase
       let g:build_command = ''
       call CompileAndExcute()
-      call assert_match('bear --append -- scons -j12', g:build_command, l:name . ' uses SCons')
+      call assert_match(s:build_prefix . 'scons -j12', g:build_command, l:name . ' uses SCons')
       setlocal filetype=sh
       call CompileAndExcute()
-      call assert_match('bear --append -- scons -j12', g:build_command,
+      call assert_match(s:build_prefix . 'scons -j12', g:build_command,
             \ 'project build takes priority over another interpreter')
     endfor
 
@@ -1072,14 +1073,25 @@ function! s:BuildCommands() abort
     call assert_match(l:want, l:command, l:marker . ' selects its build tool')
     call assert_equal(1, l:info.project, l:marker . ' selects project execution')
     if l:marker ==# 'CMakeLists.txt'
-      call assert_match('bear --append -- cmake --build build --parallel 12', l:command,
-            \ 'CMake delegates to its generator while retaining Bear capture')
+      call assert_match(s:build_prefix . 'cmake --build build --parallel 12', l:command,
+            \ 'CMake delegates to its generator with optional Bear capture')
+    elseif l:marker ==# 'app.pro'
+      call assert_match('mkdir -p build && qmake -o build/Makefile', l:command, 'first Qt build')
     endif
+    let l:path = $PATH
+    try
+      let $PATH = l:root
+      let l:plain = CPPCompilation()
+      call assert_notmatch('bear --append', l:plain, l:marker . ' works without Bear')
+      call assert_match(l:want, l:plain)
+    finally
+      let $PATH = l:path
+    endtry
     call delete(l:root . '/' . l:marker)
   endfor
   call writefile([''], l:root . '/Makefile')
   call writefile([''], l:root . '/src/CMakeLists.txt')
-  call assert_match('bear --append -- make -j12', CPPCompilation(), 'root build wins over nested build')
+  call assert_match(s:build_prefix . 'make -j12', CPPCompilation(), 'root build wins over nested build')
   call delete(l:root . '/Makefile')
   call delete(l:root . '/src/CMakeLists.txt')
   " Parent build files still win over deeper files when the root has none.
@@ -1090,7 +1102,7 @@ function! s:BuildCommands() abort
   call assert_equal(l:root, WorkspaceRoot(), 'deep source keeps its workspace root')
   call writefile([''], l:root . '/src/Makefile')
   call writefile([''], l:deep . '/CMakeLists.txt')
-  call assert_match('cd ' . escape(shellescape(l:root . '/src'), '\.^$~[]*') . ' && bear',
+  call assert_match('cd ' . escape(shellescape(l:root . '/src'), '\.^$~[]*') . s:build_prefix . 'make -j12',
         \ CPPCompilation(), 'parent build wins over deeper CMake build')
   call delete(l:root . '/src/Makefile')
   call assert_match('cd ' . escape(shellescape(l:deep), '\.^$~[]*') . ' && cmake',
@@ -1142,7 +1154,7 @@ function! s:ProjectBuildsForAllFiletypes() abort
       catch
         call assert_report(l:function . ' for ' . l:filetype . ': ' . v:exception)
       endtry
-      call assert_match('cd ' . escape(shellescape(l:root), '\.^$~[]*') . ' && bear --append -- make -j12',
+      call assert_match('cd ' . escape(shellescape(l:root), '\.^$~[]*') . s:build_prefix . 'make -j12',
             \ g:build_command, l:function . ' prefers the project for ' . l:filetype)
       call assert_notmatch('/usr/bin/env\|iverilog\|gtkwave', g:build_command,
             \ 'project build bypasses standalone handling: ' . l:filetype)
@@ -1166,7 +1178,7 @@ function! s:ProjectBuildsForAllFiletypes() abort
     let g:build_command = ''
     call call(function(l:function), [])
     call assert_equal(l:source, win_getid(), l:function . ' redirects to the source window')
-    call assert_match('bear --append -- make -j12', g:build_command, 'auxiliary buffer uses source project')
+    call assert_match(s:build_prefix . 'make -j12', g:build_command, 'auxiliary buffer uses source project')
   endfor
   call win_gotoid(l:auxiliary)
   close!
@@ -1186,6 +1198,16 @@ function! s:ProjectBuildsForAllFiletypes() abort
   finally
     autocmd! VimrcCompileTest_Group
   endtry
+  call delete(l:root . '/Makefile')
+  setlocal filetype=markdown
+  let g:preview_command = ''
+  call CompileCommand()
+  call assert_equal('', g:preview_command, 'compile-only never opens a viewer')
+  call CompileAndExcute()
+  call assert_equal('markdown-preview-enhanced.openPreview', g:preview_command)
+  call assert_equal('', g:build_command, 'standalone Markdown skips build')
+  call assert_match('CompileAndExecute()', maparg(',<F2>', 'n'))
+  call assert_true(exists('*CompileAndExecute'))
 endfunction
 
 function! s:BuildRoutingIgnoresFilenames() abort
@@ -1224,7 +1246,7 @@ function! s:BuildRoutingIgnoresFilenames() abort
       call assert_equal('', g:build_command, 'a path containing bear must not enable standalone header compilation')
       call writefile([''], l:root . '/Makefile')
       call CompileCommand()
-      call assert_match('bear --append -- make -j12', g:build_command,
+      call assert_match(s:build_prefix . 'make -j12', g:build_command,
             \ 'a real project build still compiles from a header')
     endfor
   finally
@@ -1269,17 +1291,52 @@ function! s:ProjectExecutableLocations() abort
   let l:output = system('cd ' . shellescape(l:root) . ' && ' . l:run)
   call assert_equal(0, v:shell_error, 'successful project without a generated executable does not fail')
   call assert_equal('', l:output, 'no executable means no launch')
+  for l:shell in l:shells
+    let l:cmd = shellescape(l:shell) . ' -c ' . shellescape('cd ' . shellescape(l:root) . ' && ' . l:run)
+    let l:blocked = l:root . '/build/main file.exe'
+    let l:native = l:root . '/build/main file'
+    let l:other = l:root . '/src/other name.exe'
+    call writefile(['not executable'], l:blocked)
+    call writefile(['#!/bin/sh', 'echo NATIVE'], l:native)
+    call setfperm(l:native, 'rwx------')
+    call assert_equal("NATIVE\n", system(l:cmd), 'skip non-executable .exe: ' . l:shell)
+    call delete(l:native)
+    call writefile(['#!/bin/sh', 'echo "OTHER $#"', 'exit 17'], l:other)
+    call setfperm(l:other, 'rwx------')
+    let l:output = system(l:cmd)
+    call assert_equal(17, v:shell_error, 'fallback preserves status')
+    call assert_equal("OTHER 0\n", l:output, 'unique fallback receives no arguments')
+    call delete(l:blocked)
+    call writefile(['#!/bin/sh', 'echo WRONG'], l:root . '/build/other.exe')
+    call setfperm(l:root . '/build/other.exe', 'rwx------')
+    call assert_equal('', system(l:cmd), 'ambiguous across directories: ' . l:shell)
+    call rename(l:root . '/build/other.exe', l:root . '/src/second.exe')
+    call assert_equal('', system(l:cmd), 'two executables in one directory: ' . l:shell)
+    call delete(l:root . '/src/second.exe')
+    call delete(l:other)
+  endfor
+  call writefile(['#!/bin/sh', 'echo UNIQUE'], l:root . '/another.exe')
+  call setfperm(l:root . '/another.exe', 'rwx------')
+  execute 'edit ' . fnameescape(l:root . '/Makefile')
+  call CompileAndExcute()
+  let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
+  call assert_equal("UNIQUE\n", system('cd ' . shellescape(l:root) . ' && ' . l:run),
+        \ 'shared project and source directory counts only once')
 endfunction
 
 function! s:ProjectBuilds() abort
   " Catch generator mismatches and skipped GNUmakefiles with real builds and LSP databases.
-  for l:tool in ['cmake', 'ninja', 'make', 'gcc', 'bear']
+  for l:tool in ['cmake', 'make', 'gcc']
     if !executable(l:tool)
       call writefile(['SKIP: project integration builds require ' . l:tool], '/dev/stdout')
       return
     endif
   endfor
   for l:generator in ['Ninja', 'Unix Makefiles', 'GNUmakefile']
+    if l:generator ==# 'Ninja' && !executable('ninja')
+      call writefile(['SKIP: Ninja generator unavailable'], '/dev/stdout')
+      continue
+    endif
     let l:root = s:fixtures . '/project ' . l:generator
     call mkdir(l:root . '/.git', 'p')
     call writefile(['#ifndef PROJECT_BUILD', '#error Missing project flags', '#endif',
@@ -1305,6 +1362,9 @@ function! s:ProjectBuilds() abort
     let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
     let l:output = system('cd ' . shellescape(l:root) . ' && ' . l:run)
     call assert_equal(0, v:shell_error, l:generator . ' executes the built program: ' . l:output)
+    if !executable('bear')
+      continue
+    endif
     let l:database = l:root . '/compile_commands.json'
     call assert_true(filereadable(l:database), l:generator . ' creates the LSP database at the root')
     if filereadable(l:database)
@@ -1344,7 +1404,7 @@ function! s:SystemVerilogBuild() abort
     call CompileAndExcute()
     call assert_match('iverilog -g2012 ', g:build_command, 'run shortcut runs SystemVerilog')
     call assert_match('&& vvp', g:build_command, 'run shortcut simulates after compiling')
-    call assert_match("&& gtkwave 'top file.vcd'", g:build_command, 'run shortcut opens its waveform')
+    call assert_match("gtkwave 'top file.vcd'", g:build_command, 'run shortcut opens its waveform')
     if executable('iverilog') && executable('vvp')
       let l:output = system(l:command . ' && vvp ' . shellescape(l:root . '/top file.out'))
       call assert_equal(0, v:shell_error, 'compile and run SystemVerilog: ' . l:output)
@@ -1352,6 +1412,27 @@ function! s:SystemVerilogBuild() abort
             \ sort(split(l:output, "\n")), 'SV-only and mixed-language sources run')
     endif
   endfor
+  execute 'edit ' . fnameescape(l:root . '/helper file.v')
+  setlocal filetype=verilog
+  call CompileAndExcute()
+  let l:cmd = strpart(g:build_command, stridx(g:build_command, ' cd '))
+  call assert_match('iverilog -g2012 ', l:cmd, 'Verilog sees adjacent SystemVerilog')
+  if executable('iverilog') && executable('vvp')
+    let l:bin = l:root . '/bin'
+    call mkdir(l:bin)
+    call writefile(['#!/bin/sh', 'echo "VIEW $1"'], l:bin . '/gtkwave')
+    call setfperm(l:bin . '/gtkwave', 'rwx------')
+    let l:cmd = 'export PATH=' . shellescape(l:bin) . ':$PATH; ' . l:cmd
+    let l:out = system(l:cmd)
+    call assert_equal(0, v:shell_error, l:out)
+    call assert_equal(['SV PASS', 'V PASS'], sort(split(l:out, "\n")), 'no VCD skips viewer')
+    call writefile(['waveform'], l:root . '/helper file.vcd')
+    call assert_match('VIEW helper file.vcd', system(l:cmd))
+    let l:viewer = strpart(l:cmd, stridx(l:cmd, "&& vvp"))
+    let l:viewer = strpart(l:viewer, stridx(l:viewer, ' && ') + 4)
+    let l:out = system('cd ' . shellescape(l:root) . ' && PATH=/nonexistent; ' . l:viewer)
+    call assert_equal(0, v:shell_error, 'missing viewer does not fail simulation: ' . l:out)
+  endif
   " AsyncRun saves the buffer after CPPCompilation() constructs its command.
   let l:unsaved = l:root . '/new file.sv'
   execute 'edit ' . fnameescape(l:unsaved)
