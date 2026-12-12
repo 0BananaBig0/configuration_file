@@ -30,6 +30,26 @@ function! s:Measure(label, expression, count) abort
 endfunction
 
 try
+  " Time repeated workspace lookups across distinct files in the same directory.
+  let s:root = s:fixtures . '/workspace'
+  let s:src = s:root . '/src/a/b/c/d'
+  call mkdir(s:src, 'p')
+  call mkdir(s:root . '/.git')
+  for s:size in [1, 4, 8, 32]
+    while tabpagenr('$') < s:size
+      tabnew
+    endwhile
+    for s:n in range(1, s:size)
+      execute 'tabnext ' . s:n
+      execute 'file ' . fnameescape(s:src . '/source-' . s:n . '.cpp')
+      execute 'lcd ' . fnameescape(s:root)
+    endfor
+    call s:Measure('workspace-' . s:size . '-tabs', 'InitializeCwdForEachTab()', 50)
+  endfor
+  silent! tabonly!
+  silent! %bwipeout!
+  execute 'lcd ' . fnameescape(s:repo)
+
   for [s:size, s:count] in [[20, 300], [1000, 50], [10000, 10]]
     let g:vimrc_bench_dir = s:fixtures . '/' . s:size
     call mkdir(g:vimrc_bench_dir)

@@ -116,7 +116,36 @@ function! s:LargeFiles() abort
       let v:errmsg = ''
       silent! call ConfigureLargeFileBuffer()
       call assert_equal('', v:errmsg, 'manual large-file check outside BufReadPre')
+      call writefile(['short'], l:file)
+      edit!
+      call assert_false(exists('b:matchup_matchparen_enabled'), 'restore inherited Matchup for ' . l:name)
+      call assert_false(exists('b:coc_enabled'), 'restore inherited Coc for ' . l:name)
+      call assert_equal([1, 1, 1], [&l:wrap, &l:list, &l:cursorline], 'restore small-file display')
     endfor
+    let l:path = s:fixtures . '/test.log'
+    execute 'edit! ' . fnameescape(l:path)
+    setlocal nowrap nolist
+    let b:coc_enabled = 0
+    let b:matchup_matchparen_enabled = 1
+    split
+    setlocal wrap list nocursorline
+    call writefile([repeat('x', 64)], l:path)
+    edit!
+    call ConfigureLargeFileBuffer()
+    call assert_equal([0, 0, 0], [&l:wrap, &l:list, &l:cursorline])
+    let l:source = win_getid()
+    split
+    call win_execute(l:source, 'close')
+    tab split
+    call writefile(['short'], l:path)
+    edit!
+    call assert_equal([1, 1, 0], [&l:wrap, &l:list, &l:cursorline], 'tab split inherits the source display settings')
+    tabclose
+    call assert_equal([1, 1, 0], [&l:wrap, &l:list, &l:cursorline], 'new split inherits its source display settings')
+    close
+    call assert_equal([0, 0, 1], [&l:wrap, &l:list, &l:cursorline], 'preserve pre-existing display settings')
+    call assert_equal(0, b:coc_enabled, 'keep explicitly disabled Coc')
+    call assert_equal(1, b:matchup_matchparen_enabled, 'restore explicitly enabled Matchup')
   finally
     unlet g:large_file_bytes
   endtry
@@ -137,6 +166,10 @@ function! s:CocSettings() abort
         \ 'Markdown diagnostics start hidden independently of the global default')
   call assert_false(get(l:cfg['markdownlint.config'].MD013, 'code_blocks', 1))
   call assert_false(get(l:cfg, 'suggest.triggerAfterInsertEnter', 0))
+  call assert_equal(18, l:cfg['suggest.maxCompleteItemCount'])
+  for l:key in ['suggest.highPrioritySourceLimit', 'suggest.lowPrioritySourceLimit']
+    call assert_false(has_key(l:cfg, l:key), 'omit ineffective limit ' . l:key)
+  endfor
   call assert_equal('', get(l:cfg, 'perl.logFile', ''))
   call assert_equal(-1, index(l:cfg['clangd.arguments'], '--pretty'))
   call assert_true(index(l:cfg['clangd.arguments'], '--j=6') >= 0)
@@ -372,6 +405,16 @@ function! s:InitializeDirectoriesPreservesWindow() abort
     let [l:tabnr, l:winnr] = win_id2tabwin(l:winid)
     call assert_equal(l:root, getcwd(l:winnr, l:tabnr), 'each source window gets its workspace directory')
   endfor
+  " A new pass must not reuse either the buffer or cwd result from a prior pass.
+  let l:root = l:windows[0][1]
+  call mkdir(l:root . '/src')
+  call writefile(['text'], l:root . '/src/new.txt')
+  execute 'edit! ' . fnameescape(l:root . '/src/new.txt')
+  call InitializeCwdForEachTab()
+  call assert_equal(l:root, getcwd())
+  call writefile([], l:root . '/src/.root')
+  call InitializeCwdForEachTab()
+  call assert_equal(l:root . '/src', getcwd(), 'a subsequent pass sees new markers')
   belowright new
   setlocal buftype=nofile
   let l:aux = win_getid()

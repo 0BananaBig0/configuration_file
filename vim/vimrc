@@ -811,6 +811,23 @@ function! ConfigureDelayedPlugin()
     endwhile
     return l:paths
   endfunction
+  " Keep fallback workspace discovery and compile dispatch in the same order.
+  function! s:ProjectBuildFile(dir) abort
+    if filereadable(a:dir . '/CMakeLists.txt')
+      return 'CMakeLists.txt'
+    endif
+    for l:file in glob(fnameescape(a:dir) . '/*.pro', 0, 1)
+      if filereadable(l:file)
+        return fnamemodify(l:file, ':t')
+      endif
+    endfor
+    for l:name in ['Makefile', 'makefile', 'GNUmakefile', 'SConstruct']
+      if filereadable(a:dir . '/' . l:name)
+        return l:name
+      endif
+    endfor
+    return ''
+  endfunction
   function! FindRootPatternPath(target_path)
     let l:paths = s:AncestorPaths(a:target_path, [s:UserHome()])
     " Prefer the nearest directory, then marker order within that directory.
@@ -821,6 +838,13 @@ function! ConfigureDelayedPlugin()
           return l:root_pattern_path
         endif
       endfor
+    endfor
+    " Only unmarked trees fall back to the nearest buildable project.
+    for l:dir in l:paths
+      let l:file = s:ProjectBuildFile(l:dir)
+      if !empty(l:file)
+        return l:dir . '/' . l:file
+      endif
     endfor
     return ''
   endfunction
@@ -837,14 +861,16 @@ function! ConfigureDelayedPlugin()
           \ getbufvar(a:buffer, '&filetype')) >= 0
           \ || index(['terminal', 'nofile'], getbufvar(a:buffer, '&buftype')) >= 0
   endfunction
-  function! WorkspaceRoot(file_path='')
+  function! WorkspaceRoot(file_path='', roots={})
     let l:file_path = empty(a:file_path) ? GetCurrentBufferDirectory() : a:file_path
-    let l:root_pattern_path = FindRootPatternPath(l:file_path) " Where we store the opened file
-    if empty(l:root_pattern_path)
+    if !has_key(a:roots, l:file_path)
+      let a:roots[l:file_path] = FindRootPatternPath(l:file_path)
+    endif
+    if empty(a:roots[l:file_path])
       echo 'You had better create a root-pattern file like .git in your project.'
       return l:file_path
     endif
-    return fnamemodify(l:root_pattern_path, ':h')
+    return fnamemodify(a:roots[l:file_path], ':h')
   endfunction
   function! CopyFileRelToCPP(cpp_workspace_root, file_name) abort
     " Return 0 on failure or skipped copy, 1 if already present, or 2 if newly copied.
@@ -2203,20 +2229,56 @@ function! SetTitle()
 endfunction
 function! ConfigureLargeFileBuffer(filename = expand('%:p')) abort
   if empty(a:filename) || getfsize(a:filename) <= get(g:, 'large_file_bytes', 1024 * 1024)
+    if exists('b:large_file_restore')
+      for [l:name, l:value] in items(b:large_file_restore.flags)
+        if l:value is v:null
+          unlet! b:[l:name]
+        else
+          let b:[l:name] = l:value
+        endif
+      endfor
+      for l:id in win_findbuf(bufnr())
+        let l:options = get(b:large_file_restore.windows, l:id, [])
+        if !empty(l:options)
+          call win_execute(l:id, 'setlocal ' . join(l:options))
+        endif
+      endfor
+      unlet b:large_file_restore
+    endif
     return
   endif
-  setlocal nowrap nolist nocursorline
-  let b:matchup_matchparen_enabled = 0
+  " Snapshot once, before delayed setup or another read can see the reduced settings.
+  if !exists('b:large_file_restore')
+    let b:large_file_restore = {'windows': {}, 'flags': {}}
+    for l:id in win_findbuf(bufnr())
+      let [l:tab, l:win] = win_id2tabwin(l:id)
+      let b:large_file_restore.windows[l:id] = filter(['wrap', 'list', 'cursorline'],
+            \ {_, name -> gettabwinvar(l:tab, l:win, '&' . name)})
+      call win_execute(l:id, 'setlocal nowrap nolist nocursorline')
+    endfor
+  endif
+  let l:flags = ['matchup_matchparen_enabled']
   " Keep language services for ordinary source files, including large C++ and HDL.
   if a:filename =~? '\.\%(log\|vcd\|fsdb\|vpd\|fst\|netlist\.s\?v\)$'
-    let b:coc_enabled = 0
+    call add(l:flags, 'coc_enabled')
   endif
+  for l:name in l:flags
+    if get(b:, l:name, 1) && !has_key(b:large_file_restore.flags, l:name)
+      let b:large_file_restore.flags[l:name] = get(b:, l:name, v:null)
+      let b:[l:name] = 0
+    endif
+  endfor
 endfunction
 augroup Local_Autocmd_Group
   autocmd!
   " Only Fugitive owns the :Git trigger so manual loading cannot delete its command.
   autocmd User vim-fugitive call plug#load('vim-gitgutter', 'git-blame.vim')
   autocmd BufReadPre * call ConfigureLargeFileBuffer(expand('<afile>:p'))
+  " Splits copy the reduced options. Remember their source even across :tab split.
+  autocmd WinLeave * if exists('b:large_file_restore')
+        \ | let b:large_file_restore.source = get(b:large_file_restore.windows, win_getid(), []) | endif
+  autocmd WinNew * if exists('b:large_file_restore.source')
+        \ | let b:large_file_restore.windows[win_getid()] = b:large_file_restore.source | endif
   autocmd FileType * call SetIndent()
   autocmd BufNewFile * call SetTitle()
   " Disable automatic word wrap which is enabled by filetype plugin indent on
@@ -2353,8 +2415,13 @@ function! SetGeneralKeyMaps()
     " Optional output metadata avoids classifying builds by command text.
     let a:build_info.project = 1
     let l:capture = executable('bear') ? 'bear --append -- ' : ''
+    let l:jobs = get(g:, 'build_jobs', 12)
+    if type(l:jobs) != v:t_number || l:jobs < 1
+      let l:jobs = 12
+    endif
     for l:possible_path in l:all_possible_paths
-      if filereadable(l:possible_path.'/CMakeLists.txt')
+      let l:build_file = s:ProjectBuildFile(l:possible_path)
+      if l:build_file ==# 'CMakeLists.txt'
         let l:cmakelist_path = ' cd '.shellescape(l:possible_path, 1)
             \ .' && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_VERBOSE_MAKEFILE=ON'
         if !executable('ccache')
@@ -2364,18 +2431,15 @@ function! SetGeneralKeyMaps()
                 \  .' -DCMAKE_CXX_COMPILER_LAUNCHER=ccache'
         endif
         return l:cmakelist_path.' -S . -B build'
-            \ .' && '.l:capture.'cmake --build build --parallel 12'
+            \ .' && '.l:capture.'cmake --build build --parallel '.l:jobs
       endif
-      if !empty(glob(fnameescape(l:possible_path).'/*.pro', 0, 1))
+      if l:build_file =~# '\.pro$'
         return ' cd '.shellescape(l:possible_path, 1).' && mkdir -p build && qmake -o build/Makefile'
-            \ .' && '.l:capture.'make -C build -j12'
+            \ .' && '.l:capture.'make -C build -j'.l:jobs
       endif
-      if filereadable(l:possible_path.'/Makefile') || filereadable(l:possible_path.'/makefile')
-            \ || filereadable(l:possible_path.'/GNUmakefile')
-        return ' cd '.shellescape(l:possible_path, 1).' && '.l:capture.'make -j12'
-      endif
-      if filereadable(l:possible_path.'/SConstruct')
-        return ' cd '.shellescape(l:possible_path, 1).' && '.l:capture.'scons -j12'
+      if !empty(l:build_file)
+        let l:tool = l:build_file ==# 'SConstruct' ? 'scons' : 'make'
+        return ' cd '.shellescape(l:possible_path, 1).' && '.l:capture.l:tool.' -j'.l:jobs
       endif
     endfor
     let a:build_info.project = 0
@@ -2389,7 +2453,7 @@ function! SetGeneralKeyMaps()
             \ {name -> name !~# '^\.' && name =~# '\.\%(v\|sv\)$' && filereadable(l:cur_file_path.'/'.name)})
       if &filetype=='systemverilog' || match(l:source_files, '\C\.sv$') >= 0
         " AsyncRun saves a new buffer after this command is constructed.
-        if index(l:source_files, expand('%:t')) < 0
+        if index(['v', 'sv'], expand('%:e')) >= 0 && index(l:source_files, expand('%:t')) < 0
           call add(l:source_files, expand('%:t'))
         endif
         let l:compiler = 'iverilog -g2012 '.join(map(l:source_files,
@@ -2754,13 +2818,11 @@ function! SetGeneralKeyMaps()
       execute 'lcd ' . fnameescape(l:target_dir)
     endif
   endfunction
-  function! EnterIntoWorkspaceOrFilePathIfNotInWorkspace(into_work_space = 1, file_path = GetCurrentBufferDirectory()) abort
+  function! EnterIntoWorkspaceOrFilePathIfNotInWorkspace(into_work_space = 1, file_path = GetCurrentBufferDirectory(), roots = {}) abort
     let l:file_path = a:file_path
-    let l:file_work_space_root = WorkspaceRoot(l:file_path)
+    let l:file_work_space_root = WorkspaceRoot(l:file_path, a:roots)
     let l:cwd = getcwd(0)
-    " Keep both diagnostics when an unmarked directory is its own fallback root.
-    let l:cwd_work_space_root = l:file_path ==# l:cwd && l:file_work_space_root !=# l:file_path
-          \ ? l:file_work_space_root : WorkspaceRoot(l:cwd)
+    let l:cwd_work_space_root = WorkspaceRoot(l:cwd, a:roots)
     " If invalid, change tab-local working directory to workspace root
     if l:file_work_space_root !=# l:cwd_work_space_root
       if a:into_work_space == 1
@@ -2797,8 +2859,10 @@ function! SetGeneralKeyMaps()
   endfunction
   function! InitializeCwdForEachTab()
     " :lcd is window-local, so it must run inside every window's own context.
+    let l:roots = {}
     for l:win in getwininfo()
-      call win_execute(l:win.winid, 'silent! call EnterIntoWorkspaceOrFilePathIfNotInWorkspace()')
+      call win_execute(l:win.winid,
+            \ 'silent! call EnterIntoWorkspaceOrFilePathIfNotInWorkspace(1, GetCurrentBufferDirectory(), l:roots)')
     endfor
     return
   endfunction

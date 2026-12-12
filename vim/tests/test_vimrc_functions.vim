@@ -1041,7 +1041,35 @@ function! s:InterpreterCommands() abort
   endtry
 endfunction
 
+function! s:BuildRootFallback() abort
+  let l:root = s:fixtures . '/unmarked [project]'
+  call mkdir(l:root . '/src/deep', 'p')
+  call writefile(['int main() {}'], l:root . '/src/deep/main.cpp')
+  execute 'edit ' . fnameescape(l:root . '/src/deep/main.cpp')
+  let l:patterns = g:root_patterns
+  try
+    " Ignore ambient Git markers while testing the fallback.
+    let g:root_patterns = ['.root']
+    for [l:file, l:tool] in [['CMakeLists.txt', 'cmake'], ['Makefile', 'make'],
+          \ ['makefile', 'make'], ['GNUmakefile', 'make'], ['app.pro', 'qmake'], ['SConstruct', 'scons']]
+      call writefile([], l:root . '/' . l:file)
+      call assert_equal(l:root, WorkspaceRoot(), l:file . ' locates the parent project')
+      call assert_match(l:tool, CPPCompilation(), l:file . ' selects the project build')
+      call delete(l:root . '/' . l:file)
+    endfor
+    call writefile([], l:root . '/CMakeLists.txt')
+    call writefile([], l:root . '/src/Makefile')
+    call assert_equal(l:root . '/src', WorkspaceRoot(), 'nearest build file wins without markers')
+    call writefile([], l:root . '/.root')
+    call assert_equal(l:root, WorkspaceRoot(), 'explicit markers outrank closer build files')
+    call assert_match('cmake --build', CPPCompilation())
+  finally
+    let g:root_patterns = l:patterns
+  endtry
+endfunction
+
 function! s:BuildCommands() abort
+  call s:BuildRootFallback()
   " Capture the external AsyncRun boundary instead of launching compilers.
   command! -bang -nargs=* AsyncRun let g:build_command = <q-args>
   let l:root = s:fixtures . '/build [one] project'
@@ -1080,11 +1108,17 @@ function! s:BuildCommands() abort
     endif
     let l:path = $PATH
     try
+      let g:build_jobs = 3
+      let l:flag = l:want ==# 'cmake' ? '--parallel ' : '-j'
+      call assert_true(stridx(CPPCompilation(), l:flag . '3') >= 0, l:marker . ' uses g:build_jobs')
+      let g:build_jobs = 0
+      call assert_true(stridx(CPPCompilation(), l:flag . '12') >= 0, 'invalid job count falls back to 12')
       let $PATH = l:root
       let l:plain = CPPCompilation()
       call assert_notmatch('bear --append', l:plain, l:marker . ' works without Bear')
       call assert_match(l:want, l:plain)
     finally
+      unlet! g:build_jobs
       let $PATH = l:path
     endtry
     call delete(l:root . '/' . l:marker)
@@ -1440,6 +1474,21 @@ function! s:SystemVerilogBuild() abort
     let l:out = system('cd ' . shellescape(l:root) . ' && PATH=/nonexistent; ' . l:viewer)
     call assert_equal(0, v:shell_error, 'missing viewer does not fail simulation: ' . l:out)
   endif
+  " Headers contain module-local statements and are only valid through an include.
+  for l:ext in ['vh', 'svh']
+    let l:header = l:root . '/logic.' . l:ext
+    call writefile(['assign y = a;'], l:header)
+    call writefile(['module inc(input a, output y);', '`include "logic.' . l:ext . '"',
+          \ 'endmodule'], l:root . '/include.sv')
+    execute 'edit ' . fnameescape(l:header)
+    let &l:filetype = l:ext ==# 'vh' ? 'verilog' : 'systemverilog'
+    let l:cmd = CPPCompilation()
+    call assert_equal(-1, stridx(l:cmd, l:header), 'never compile a .' . l:ext . ' header separately')
+    if executable('iverilog')
+      let l:output = system(l:cmd)
+      call assert_equal(0, v:shell_error, 'build from .' . l:ext . ' buffer: ' . l:output)
+    endif
+  endfor
   " AsyncRun saves the buffer after CPPCompilation() constructs its command.
   let l:unsaved = l:root . '/new file.sv'
   execute 'edit ' . fnameescape(l:unsaved)
