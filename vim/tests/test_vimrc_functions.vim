@@ -1071,10 +1071,10 @@ function! s:InterpreterCommands() abort
       setlocal filetype=python
       set ignorecase
       let g:build_command = ''
-      call CompileAndExecute()
+      call s:CaptureBuild('CompileAndExecute')
       call assert_match(s:build_prefix . 'scons -j12', g:build_command, l:name . ' uses SCons')
       setlocal filetype=sh
-      call CompileAndExecute()
+      call s:CaptureBuild('CompileAndExecute')
       call assert_match(s:build_prefix . 'scons -j12', g:build_command,
             \ 'project build takes priority over another interpreter')
     endfor
@@ -1141,7 +1141,82 @@ function! s:BuildRootFallback() abort
   endtry
 endfunction
 
+function! s:BuildToolFixture(dir, tool) abort
+  let l:path = a:dir . '/' . a:tool
+  call writefile(['#!/bin/sh', 'exit 1'], l:path)
+  call setfperm(l:path, 'rwx------')
+endfunction
+
+" Only command capture gets stand-ins. Integration checks use the real PATH.
+function! s:CaptureBuild(action) abort
+  let l:bin = s:fixtures . '/build-tools'
+  if !isdirectory(l:bin)
+    call mkdir(l:bin)
+    for l:tool in ['scons', 'make', 'g++', 'nvcc', 'iverilog', 'vvp']
+      call s:BuildToolFixture(l:bin, l:tool)
+    endfor
+  endif
+  let l:path = $PATH
+  try
+    let $PATH .= ':' . l:bin
+    call call(a:action, [])
+  finally
+    let $PATH = l:path
+  endtry
+endfunction
+
+function! s:MissingBuildTools() abort
+  command! -bang -nargs=* AsyncRun let g:build_command = <q-args>
+  let l:root = s:fixtures . '/missing tools'
+  call mkdir(l:root . '/.git', 'p')
+  call mkdir(l:root . '/bin')
+  let l:path = $PATH
+  try
+    let $PATH = l:root . '/bin'
+    for [l:name, l:ft, l:marker, l:tool] in [
+          \ ['a.c', 'c', '', 'gcc'], ['a.cpp', 'cpp', '', 'g++'],
+          \ ['a.cu', 'cuda', '', 'nvcc'], ['a.v', 'verilog', '', 'iverilog'],
+          \ ['a.c', 'c', 'CMakeLists.txt', 'cmake'], ['a.c', 'c', 'Makefile', 'make'],
+          \ ['a.c', 'c', 'SConstruct', 'scons'], ['a.c', 'c', 'app.pro', 'qmake']]
+      call writefile([], l:root . '/' . l:name)
+      execute 'edit! ' . fnameescape(l:root . '/' . l:name)
+      let &l:filetype = l:ft
+      if !empty(l:marker)
+        call writefile([], l:root . '/' . l:marker)
+      endif
+      for l:action in ['CompileCommand', 'CompileAndExecute']
+        let g:build_command = ''
+        let l:message = execute('call ' . l:action . '()')
+        call assert_equal('', g:build_command, l:action . ' skips missing ' . l:tool)
+        call assert_match('Missing build tool: ' . l:tool, l:message)
+      endfor
+      if !empty(l:marker)
+        call delete(l:root . '/' . l:marker)
+      endif
+    endfor
+    call s:BuildToolFixture($PATH, 'qmake')
+    call writefile([], l:root . '/app.pro')
+    call assert_match('Missing build tool: make', execute('call CompileCommand()'))
+    call delete(l:root . '/app.pro')
+    call s:BuildToolFixture($PATH, 'iverilog')
+    execute 'edit! ' . fnameescape(l:root . '/a.v')
+    setlocal filetype=verilog
+    let g:build_command = ''
+    call CompileCommand()
+    call assert_match('iverilog ', g:build_command, 'compile-only needs no simulator')
+    let g:build_command = ''
+    call assert_match('Missing build tool: vvp', execute('call CompileAndExecute()'))
+    call assert_equal('', g:build_command)
+    setlocal filetype=python
+    call CompileAndExecute()
+    call assert_match('/usr/bin/env python3', g:build_command, 'scripts require no compiler')
+  finally
+    let $PATH = l:path
+  endtry
+endfunction
+
 function! s:BuildCommands() abort
+  call s:MissingBuildTools()
   call s:BuildRootFallback()
   " Capture the external AsyncRun boundary instead of launching compilers.
   command! -bang -nargs=* AsyncRun let g:build_command = <q-args>
@@ -1153,7 +1228,7 @@ function! s:BuildCommands() abort
   setlocal filetype=verilog
   let g:build_command = ''
   try
-    call CompileCommand()
+    call s:CaptureBuild('CompileCommand')
   catch
     call assert_report('compile-only Verilog: ' . v:exception)
   endtry
@@ -1220,13 +1295,13 @@ function! s:BuildCommands() abort
   call writefile(['int main() { return 0; }'], l:root . '/src/main file.cpp')
   execute 'edit ' . fnameescape(l:root . '/src/main file.cpp')
   call assert_match("'main file.cpp' -o 'main file.exe'", CPPCompilation(), 'quoted single-file compiler arguments')
-  call CompileAndExecute()
+  call s:CaptureBuild('CompileAndExecute')
   call assert_match("&& '\./main file.exe'", g:build_command, 'quoted compiled-program invocation')
   for [l:filetype, l:extension, l:want] in [
         \ ['c', 'c', 'gcc -fsanitize=address,undefined,leak -g -pedantic-errors'
         \ . " -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow 'main file.c' -o 'main file.exe'"],
         \ ['cuda', 'cu', "nvcc -g 'main file.cu' -o 'main file.exe'"],
-        \ ['verilog', 'v', "iverilog *.v -o 'main file.out'"]]
+        \ ['verilog', 'v', "iverilog './main file.v' './main.v' -o 'main file.out'"]]
     let l:file = l:root . '/src/main file.' . l:extension
     call writefile([''], l:file)
     execute 'edit ' . fnameescape(l:file)
@@ -1235,7 +1310,7 @@ function! s:BuildCommands() abort
           \ CPPCompilation(), l:filetype . ' keeps its compiler and quoted output')
     if l:filetype ==# 'cuda'
       let g:build_command = ''
-      call CompileCommand()
+      call s:CaptureBuild('CompileCommand')
       call assert_match("nvcc -g 'main file.cu' -o 'main file.exe'", g:build_command,
             \ 'compile-only submits the standalone CUDA command')
       call assert_match('JumpToTerm(1)', g:build_command, 'CUDA compile-only terminal behavior')
@@ -1255,7 +1330,7 @@ function! s:ProjectBuildsForAllFiletypes() abort
     execute 'edit ' . fnameescape(l:root . '/src/' . l:name)
     let &l:filetype = l:name ==# 'test.zsh' ? 'zsh' : 'tcl'
     let g:build_command = ''
-    call CompileAndExecute()
+    call s:CaptureBuild('CompileAndExecute')
     call assert_match(s:build_prefix . 'make -j12', g:build_command, l:name . ' keeps the project build')
   endfor
   call writefile(['source'], l:root . '/src/main.txt')
@@ -1266,7 +1341,7 @@ function! s:ProjectBuildsForAllFiletypes() abort
       let g:preview_command = ''
       let g:build_command = ''
       try
-        call call(function(l:function), [])
+        call s:CaptureBuild(l:function)
       catch
         call assert_report(l:function . ' for ' . l:filetype . ': ' . v:exception)
       endtry
@@ -1297,7 +1372,7 @@ function! s:ProjectBuildsForAllFiletypes() abort
   for l:function in ['CompileCommand', 'CompileAndExecute']
     call win_gotoid(l:auxiliary)
     let g:build_command = ''
-    call call(function(l:function), [])
+    call s:CaptureBuild(l:function)
     call assert_equal(l:source, win_getid(), l:function . ' redirects to the source window')
     call assert_match(s:build_prefix . 'make -j12', g:build_command, 'auxiliary buffer uses source project')
   endfor
@@ -1376,12 +1451,12 @@ function! s:BuildRoutingIgnoresFilenames() abort
         call assert_equal('', g:build_command, l:action . ' skips standalone CUDA headers')
       endfor
       call writefile([''], l:root . '/Makefile')
-      call CompileCommand()
+      call s:CaptureBuild('CompileCommand')
       call assert_match(s:build_prefix . 'make -j12', g:build_command, 'CUDA headers still build the project')
       execute 'edit ' . fnameescape(l:root . '/main.h')
       setlocal filetype=c
       let g:build_command = ''
-      call CompileCommand()
+      call s:CaptureBuild('CompileCommand')
       call assert_match(s:build_prefix . 'make -j12', g:build_command,
             \ 'a real project build still compiles from a header')
     endfor
@@ -1401,7 +1476,7 @@ function! s:ProjectExecutableLocations() abort
   call writefile([''], l:root . '/Makefile')
   call writefile(['int main(void) { return 0; }'], l:root . '/src/main file.c')
   execute 'edit ' . fnameescape(l:root . '/src/main file.c')
-  call CompileAndExecute()
+  call s:CaptureBuild('CompileAndExecute')
   let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
   let l:shells = ['/bin/sh'] + (executable('zsh') ? [exepath('zsh')] : [])
   for l:location in ['build/', '', 'src/']
@@ -1454,7 +1529,7 @@ function! s:ProjectExecutableLocations() abort
   call writefile(['#!/bin/sh', 'echo UNIQUE'], l:root . '/another.exe')
   call setfperm(l:root . '/another.exe', 'rwx------')
   execute 'edit ' . fnameescape(l:root . '/Makefile')
-  call CompileAndExecute()
+  call s:CaptureBuild('CompileAndExecute')
   let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
   call assert_equal("UNIQUE\n", system('cd ' . shellescape(l:root) . ' && ' . l:run),
         \ 'shared project and source directory counts only once')
@@ -1530,10 +1605,21 @@ function! s:SystemVerilogBuild() abort
     let &l:filetype = l:ft
     call setline(1, 'module first; endmodule')
     let g:build_command = ''
-    call CompileCommand()
+    call s:CaptureBuild('CompileCommand')
     call assert_match('iverilog ', g:build_command, 'first unsaved .' . l:ext . ' can compile')
   endfor
   bwipeout!
+  let l:hidden = l:root . '/.active file.v'
+  call writefile(['module hidden; initial $display("HIDDEN"); endmodule'], l:hidden)
+  call writefile(['module visible; endmodule'], l:root . '/visible.v')
+  execute 'edit ' . fnameescape(l:hidden)
+  let l:command = CPPCompilation()
+  call assert_match("iverilog './visible.v' './.active file.v' -o ", l:command)
+  if executable('iverilog') && executable('vvp')
+    call assert_equal("HIDDEN\n", system(l:command . " && vvp './.active file.out'"),
+          \ 'the active hidden source participates in a plain Verilog build')
+  endif
+  call delete(l:root . '/visible.v')
   let l:source = l:root . '/top file.sv'
   call writefile(['module top;', 'initial begin',
         \ 'string message;', 'message = "SV PASS";', '$display("%s", message);',
@@ -1547,15 +1633,15 @@ function! s:SystemVerilogBuild() abort
     endif
     let l:command = CPPCompilation()
     call assert_match('iverilog -g2012 ', l:command, 'enable SystemVerilog syntax')
-    call assert_true(stridx(l:command, shellescape(l:source, 1)) >= 0,
+    call assert_true(stridx(l:command, shellescape('./top file.sv', 1)) >= 0,
           \ 'compile the SystemVerilog source with its spaced filename')
     let g:build_command = ''
-    call CompileCommand()
+    call s:CaptureBuild('CompileCommand')
     call assert_match('iverilog -g2012 ', g:build_command, 'compile shortcut runs SystemVerilog')
     call assert_match('JumpToTerm(1)', g:build_command, 'compile shortcut keeps terminal behavior')
     call assert_notmatch('&& vvp\|gtkwave', g:build_command, 'SystemVerilog compile-only does not simulate')
     let g:build_command = ''
-    call CompileAndExecute()
+    call s:CaptureBuild('CompileAndExecute')
     call assert_match('iverilog -g2012 ', g:build_command, 'run shortcut runs SystemVerilog')
     call assert_match('&& vvp', g:build_command, 'run shortcut simulates after compiling')
     call assert_match("gtkwave 'top file.vcd'", g:build_command, 'run shortcut opens its waveform')
@@ -1568,7 +1654,7 @@ function! s:SystemVerilogBuild() abort
   endfor
   execute 'edit ' . fnameescape(l:root . '/helper file.v')
   setlocal filetype=verilog
-  call CompileAndExecute()
+  call s:CaptureBuild('CompileAndExecute')
   let l:cmd = strpart(g:build_command, stridx(g:build_command, ' cd '))
   call assert_match('iverilog -g2012 ', l:cmd, 'Verilog sees adjacent SystemVerilog')
   if executable('iverilog') && executable('vvp')
@@ -1596,7 +1682,7 @@ function! s:SystemVerilogBuild() abort
     execute 'edit ' . fnameescape(l:header)
     let &l:filetype = l:ext ==# 'vh' ? 'verilog' : 'systemverilog'
     let l:cmd = CPPCompilation()
-    call assert_equal(-1, stridx(l:cmd, l:header), 'never compile a .' . l:ext . ' header separately')
+    call assert_equal(-1, stridx(l:cmd, 'logic.' . l:ext), 'never compile a .' . l:ext . ' header separately')
     if executable('iverilog')
       let l:output = system(l:cmd)
       call assert_equal(0, v:shell_error, 'build from .' . l:ext . ' buffer: ' . l:output)
@@ -1607,7 +1693,7 @@ function! s:SystemVerilogBuild() abort
   execute 'edit ' . fnameescape(l:unsaved)
   call setline(1, ['module unsaved;', 'initial $display("NEW PASS");', 'endmodule'])
   let l:command = CPPCompilation()
-  call assert_true(stridx(l:command, shellescape(l:unsaved, 1)) >= 0,
+  call assert_true(stridx(l:command, shellescape('./new file.sv', 1)) >= 0,
         \ 'include the new source before AsyncRun saves it')
   write
   if executable('iverilog') && executable('vvp')

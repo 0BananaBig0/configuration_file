@@ -125,8 +125,8 @@ Plug 'Yggdroot/LeaderF', {'on': ['Leaderf', 'LeaderfFunction', 'LeaderfBuffer', 
 " LeaderF extension for navigate the marks
 Plug 'Yggdroot/LeaderF-marks', {'on': ['Leaderf', 'LeaderfFunction', 'LeaderfBuffer', 'LeaderfFile', 'LeaderfMarks']}
 " Verilog
-Plug 'HonkW93/automatic-verilog', {'for': ['verilog']}
-Plug '0BananaBig0/vim-verilog-instance', {'for': ['verilog']}
+Plug 'HonkW93/automatic-verilog', {'for': ['verilog', 'systemverilog']}
+Plug '0BananaBig0/vim-verilog-instance', {'for': ['verilog', 'systemverilog']}
 call plug#end()
 
 
@@ -2229,15 +2229,30 @@ function! SetTitle()
   " 把 '" 标记一并设到末行，跳转后光标仍停在最后一行
   call setpos("'\"", [0, line('$'), 0, 0])
 endfunction
+function! s:SetLargeFileFlag(name, disable) abort
+  let l:saved = b:large_file_restore.flags
+  if a:disable
+    if get(b:, a:name, 1) && !has_key(l:saved, a:name)
+      let l:saved[a:name] = get(b:, a:name, v:null)
+      let b:[a:name] = 0
+    endif
+  elseif has_key(l:saved, a:name)
+    let l:value = remove(l:saved, a:name)
+    if l:value is v:null
+      unlet! b:[a:name]
+    else
+      let b:[a:name] = l:value
+    endif
+  endif
+endfunction
+function! s:ConfigureLargeFileCoc(filename) abort
+  call s:SetLargeFileFlag('coc_enabled', a:filename =~? '\.\%(log\|vcd\|fsdb\|vpd\|fst\|netlist\.s\?v\)$')
+endfunction
 function! ConfigureLargeFileBuffer(filename = expand('%:p')) abort
   if empty(a:filename) || getfsize(a:filename) <= get(g:, 'large_file_bytes', 1024 * 1024)
     if exists('b:large_file_restore')
-      for [l:name, l:value] in items(b:large_file_restore.flags)
-        if l:value is v:null
-          unlet! b:[l:name]
-        else
-          let b:[l:name] = l:value
-        endif
+      for l:name in keys(b:large_file_restore.flags)
+        call s:SetLargeFileFlag(l:name, 0)
       endfor
       for l:id in win_findbuf(bufnr())
         let l:options = get(b:large_file_restore.windows, l:id, [])
@@ -2259,23 +2274,17 @@ function! ConfigureLargeFileBuffer(filename = expand('%:p')) abort
       call win_execute(l:id, 'setlocal nowrap nolist nocursorline')
     endfor
   endif
-  let l:flags = ['matchup_matchparen_enabled']
-  " Keep language services for ordinary source files, including large C++ and HDL.
-  if a:filename =~? '\.\%(log\|vcd\|fsdb\|vpd\|fst\|netlist\.s\?v\)$'
-    call add(l:flags, 'coc_enabled')
-  endif
-  for l:name in l:flags
-    if get(b:, l:name, 1) && !has_key(b:large_file_restore.flags, l:name)
-      let b:large_file_restore.flags[l:name] = get(b:, l:name, v:null)
-      let b:[l:name] = 0
-    endif
-  endfor
+  call s:SetLargeFileFlag('matchup_matchparen_enabled', 1)
+  call s:ConfigureLargeFileCoc(a:filename)
 endfunction
 augroup Local_Autocmd_Group
   autocmd!
   " Only Fugitive owns the :Git trigger so manual loading cannot delete its command.
   autocmd User vim-fugitive call plug#load('vim-gitgutter', 'git-blame.vim')
   autocmd BufReadPre * call ConfigureLargeFileBuffer(expand('<afile>:p'))
+  " :saveas changes the buffer name before the new file has a size on disk.
+  autocmd BufFilePost * if exists('b:large_file_restore')
+        \ | call s:ConfigureLargeFileCoc(expand('%:p')) | endif
   " Splits copy the reduced options. Remember their source even across :tab split.
   autocmd WinLeave * if exists('b:large_file_restore')
         \ | let b:large_file_restore.source = get(b:large_file_restore.windows, win_getid(), []) | endif
@@ -2444,6 +2453,7 @@ function! SetGeneralKeyMaps()
         let l:jobs = 12
       endif
       if l:build_file ==# 'CMakeLists.txt'
+        let a:build_info.tools = ['cmake']
         let l:cmakelist_path = ' cd '.shellescape(l:build_dir, 1)
             \ .' && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_VERBOSE_MAKEFILE=ON'
         if !executable('ccache')
@@ -2456,21 +2466,25 @@ function! SetGeneralKeyMaps()
             \ .' && '.l:capture.'cmake --build build --parallel '.l:jobs
       endif
       if l:build_file =~# '\.pro$'
+        let a:build_info.tools = ['qmake', 'make']
         return ' cd '.shellescape(l:build_dir, 1).' && mkdir -p build && qmake -o build/Makefile'
             \ .' && '.l:capture.'make -C build -j'.l:jobs
       endif
       let l:tool = l:build_file ==# 'SConstruct' ? 'scons' : 'make'
+      let a:build_info.tools = [l:tool]
       return ' cd '.shellescape(l:build_dir, 1).' && '.l:capture.l:tool.' -j'.l:jobs
     endif
     if &filetype=='cuda'
+      let a:build_info.tools = ['nvcc']
       if expand('%:e') ==? 'cuh'
         return ''
       endif
       return ' cd '.shellescape(l:cur_file_path, 1).' && nvcc -g '.shellescape(expand('%:t'), 1).' -o '
           \ .shellescape(expand('%:t:r').'.exe', 1)
     elseif &filetype=='verilog' || &filetype=='systemverilog'
+      let a:build_info.tools = ['iverilog']
       let l:output_file = shellescape(expand('%:t:r').'.out', 1)
-      let l:compiler = 'iverilog *.v'
+      let l:compiler = 'iverilog'
       let l:source_files = readdir(l:cur_file_path,
             \ {name -> name !~# '^\.' && name =~# '\.\%(v\|sv\)$' && filereadable(l:cur_file_path.'/'.name)})
       " AsyncRun saves a new buffer after this command is constructed.
@@ -2482,15 +2496,17 @@ function! SetGeneralKeyMaps()
         return ''
       endif
       if &filetype=='systemverilog' || match(l:source_files, '\C\.sv$') >= 0
-        let l:compiler = 'iverilog -g2012 '.join(map(l:source_files,
-              \ {_, name -> shellescape(l:cur_file_path.'/'.name, 1)}), ' ')
+        let l:compiler .= ' -g2012'
       endif
-      return ' cd '.shellescape(l:cur_file_path, 1).' && '.l:compiler.' -o '.l:output_file
+      let l:inputs = join(map(l:source_files, {_, name -> shellescape('./'.name, 1)}), ' ')
+      return ' cd '.shellescape(l:cur_file_path, 1).' && '.l:compiler.' '.l:inputs.' -o '.l:output_file
     endif
     let l:compile_single_file = ' -fsanitize=address,undefined,leak -g -pedantic-errors'
           \ .' -Wall -Wextra -Wconversion -Wsign-conversion -Wshadow '
           \ .shellescape(expand('%:t'), 1).' -o '.shellescape(expand('%:t:r').'.exe', 1)
-    let l:compiler = &filetype=='cpp' ? 'g++ -Weffc++' : 'gcc'
+    let l:tool = &filetype=='cpp' ? 'g++' : 'gcc'
+    let a:build_info.tools = [l:tool]
+    let l:compiler = l:tool . (&filetype=='cpp' ? ' -Weffc++' : '')
     return ' cd '.shellescape(l:cur_file_path, 1).' && '.l:compiler.l:compile_single_file
   endfunction
   function! s:ProjectLaunchCommand() abort
@@ -2514,6 +2530,17 @@ function! SetGeneralKeyMaps()
           \ .' else candidate=; break; fi; done;'
           \ .' if [ -n "$candidate" ]; then "$candidate"; fi; fi'
   endfunction
+  function! s:RunBuild(tools, command) abort
+    for l:tool in a:tools
+      if !executable(l:tool)
+        echohl WarningMsg
+        echomsg 'Missing build tool: ' . l:tool
+        echohl None
+        return
+      endif
+    endfor
+    execute a:command
+  endfunction
   function! CompileAndExecute()
     if s:IsAuxiliaryBuffer()
       if JumpToTheMainWin()
@@ -2532,7 +2559,7 @@ function! SetGeneralKeyMaps()
       let l:interpreter = get({'python': 'python3', 'sh': 'bash', 'zsh': 'zsh', 'csh': 'csh',
             \ 'perl': 'perl', 'tcl': 'tclsh'}, &ignorecase ? tolower(&filetype) : &filetype, '')
       if l:build_info.project
-        exec l:compile_exec.l:cpp_compilation.s:ProjectLaunchCommand()
+        call s:RunBuild(l:build_info.tools, l:compile_exec.l:cpp_compilation.s:ProjectLaunchCommand())
       elseif &filetype=='markdown'
         CocCommand markdown-preview-enhanced.openPreview
       elseif &filetype=='tcl' && expand('%:t') =~? '\.\%(xdc\|dofile\|tessent_startup\)$'
@@ -2541,11 +2568,12 @@ function! SetGeneralKeyMaps()
         exec l:compile_exec.' /usr/bin/env '.l:interpreter.' '.shellescape(expand('%:p'), 1)
       elseif &filetype=='verilog' || &filetype=='systemverilog'
         let l:wave = shellescape(expand('%:t:r').'.vcd', 1)
-        exec l:compile_exec.l:cpp_compilation.' && vvp '.shellescape(expand('%:t:r').'.out', 1)
-              \.' && if [ -f '.l:wave.' ] && [ -r '.l:wave.' ] && command -v gtkwave >/dev/null;'
-              \.' then gtkwave '.l:wave.'; fi'
+        call s:RunBuild(l:build_info.tools + ['vvp'], l:compile_exec.l:cpp_compilation
+              \ .' && vvp '.shellescape(expand('%:t:r').'.out', 1)
+              \ .' && if [ -f '.l:wave.' ] && [ -r '.l:wave.' ] && command -v gtkwave >/dev/null;'
+              \ .' then gtkwave '.l:wave.'; fi')
       elseif ((&filetype=='c' || &filetype=='cpp') && expand('%:e')!~'^h.*') || &filetype=='cuda'
-        exec l:compile_exec.l:cpp_compilation.' && '.shellescape('./'.l:program_name, 1)
+        call s:RunBuild(l:build_info.tools, l:compile_exec.l:cpp_compilation.' && '.shellescape('./'.l:program_name, 1))
       endif
     endif
   endfunction
@@ -2567,7 +2595,7 @@ function! SetGeneralKeyMaps()
             \ || &filetype=='verilog' || &filetype=='systemverilog'
             \ || ((&filetype=='c' || &filetype=='cpp')
             \   && expand('%:e')!~'^h.*')
-        exec l:compile_only.l:cpp_compilation
+        call s:RunBuild(l:build_info.tools, l:compile_only.l:cpp_compilation)
       endif
     endif
   endfunction

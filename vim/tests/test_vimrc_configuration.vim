@@ -43,6 +43,13 @@ function! s:ManualConfigurationReload() abort
 endfunction
 
 function! s:FiletypeLoading() abort
+  call assert_false(exists('*g:AutoArg'), 'Verilog plugins stay lazy at startup')
+  call assert_false(exists(':VerilogInstance'))
+  call writefile(['module first; endmodule'], s:fixtures . '/first.sv')
+  execute 'edit! ' . fnameescape(s:fixtures . '/first.sv')
+  call assert_equal('systemverilog', &filetype)
+  call assert_true(exists('*g:AutoArg'), 'SystemVerilog loads automatic-verilog first')
+  call assert_true(exists(':VerilogInstance'), 'SystemVerilog loads vim-verilog-instance first')
   " The explicit *.v override also applies to files with Coq content.
   call writefile(['Definition answer := 42.'], s:fixtures . '/coq.v')
   execute 'edit! ' . fnameescape(s:fixtures . '/coq.v')
@@ -122,6 +129,19 @@ function! s:LargeFiles() abort
       call assert_false(exists('b:coc_enabled'), 'restore inherited Coc for ' . l:name)
       call assert_equal([1, 1, 1], [&l:wrap, &l:list, &l:cursorline], 'restore small-file display')
     endfor
+    let l:netlist = s:fixtures . '/chip.netlist.v'
+    call writefile([repeat('x', 64)], l:netlist)
+    execute 'edit! ' . fnameescape(l:netlist)
+    call assert_equal(0, get(b:, 'coc_enabled', 1))
+    execute 'saveas ' . fnameescape(s:fixtures . '/chip.v')
+    call assert_false(exists('b:coc_enabled'), 'restore inherited Coc on saveas')
+    call assert_equal([0, 0, 0, 0], [&wrap, &list, &cursorline, b:matchup_matchparen_enabled])
+    edit!
+    call assert_false(exists('b:coc_enabled'), 'ordinary large source stays enabled on reread')
+    let b:coc_enabled = 0
+    execute 'file ' . fnameescape(s:fixtures . '/copy.netlist.v')
+    execute 'file ' . fnameescape(s:fixtures . '/copy.v')
+    call assert_equal(0, b:coc_enabled, 'keep explicit disable across renames')
     let l:path = s:fixtures . '/test.log'
     execute 'edit! ' . fnameescape(l:path)
     setlocal nowrap nolist
