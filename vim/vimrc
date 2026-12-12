@@ -2398,10 +2398,6 @@ function! SetGeneralKeyMaps()
           \ .' else candidate=; break; fi; done;'
           \ .' if [ -n "$candidate" ]; then "$candidate"; fi; fi'
   endfunction
-  " Compatibility for personal mappings using the original spelling.
-  function! CompileAndExcute()
-    call CompileAndExecute()
-  endfunction
   function! CompileAndExecute()
     if s:IsAuxiliaryBuffer()
       if JumpToTheMainWin()
@@ -2437,6 +2433,8 @@ function! SetGeneralKeyMaps()
       if JumpToTheMainWin()
         call CompileCommand()
       endif
+    elseif &filetype=='markdown'
+      CocCommand markdown-preview-enhanced.openPreview
     elseif &filetype!='vim'
       let l:compile_only = ':AsyncRun! -cwd=$(VIM_FILEDIR) -strip -rows=3 -hidden=1 -focus=0 -post=call\ JumpToTerm(1)'
       let l:build_info = {}

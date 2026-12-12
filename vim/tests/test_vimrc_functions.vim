@@ -967,7 +967,7 @@ function! s:AsyncRunPaths() abort
   call writefile(['print("PATH PASS")'], l:file)
   execute 'edit ' . fnameescape(l:file)
   setlocal filetype=python
-  call CompileAndExcute()
+  call CompileAndExecute()
   let l:output = system(g:build_command)
   call assert_equal(0, v:shell_error, 'real AsyncRun handles special filenames')
   call assert_equal("PATH PASS\n", l:output)
@@ -988,7 +988,7 @@ function! s:InterpreterCommands() abort
       execute 'edit ' . fnameescape(l:file)
       let &l:filetype = l:filetype
       let g:build_command = ''
-      call CompileAndExcute()
+      call CompileAndExecute()
       call assert_equal('/usr/bin/env ' . l:interpreter . ' ' . shellescape(l:file),
             \ trim(g:build_command), l:filetype . ' keeps interpreter and quoted filename')
       let g:build_command = ''
@@ -1002,7 +1002,7 @@ function! s:InterpreterCommands() abort
           \ 'result=$(false; printf "ok")', 'printf "%s\n" "$result"'], l:file)
     execute 'edit ' . fnameescape(l:file)
     setlocal filetype=sh
-    call CompileAndExcute()
+    call CompileAndExecute()
     let l:output = system(g:build_command)
     call assert_equal(0, v:shell_error, 'shell execution retains Bash semantics')
     call assert_equal("ok\n", l:output, 'Bash command substitution completes')
@@ -1018,10 +1018,10 @@ function! s:InterpreterCommands() abort
       setlocal filetype=python
       set ignorecase
       let g:build_command = ''
-      call CompileAndExcute()
+      call CompileAndExecute()
       call assert_match(s:build_prefix . 'scons -j12', g:build_command, l:name . ' uses SCons')
       setlocal filetype=sh
-      call CompileAndExcute()
+      call CompileAndExecute()
       call assert_match(s:build_prefix . 'scons -j12', g:build_command,
             \ 'project build takes priority over another interpreter')
     endfor
@@ -1031,7 +1031,7 @@ function! s:InterpreterCommands() abort
     for l:ignore in [0, 1]
       let &ignorecase = l:ignore
       let g:build_command = ''
-      call CompileAndExcute()
+      call CompileAndExecute()
       call assert_equal(l:ignore ? '/usr/bin/env python3 ' . shellescape(s:fixtures . '/main.py') : '',
             \ trim(g:build_command), 'filetype comparisons honor ignorecase')
     endfor
@@ -1111,7 +1111,7 @@ function! s:BuildCommands() abort
   call writefile(['int main() { return 0; }'], l:root . '/src/main file.cpp')
   execute 'edit ' . fnameescape(l:root . '/src/main file.cpp')
   call assert_match("'main file.cpp' -o 'main file.exe'", CPPCompilation(), 'quoted single-file compiler arguments')
-  call CompileAndExcute()
+  call CompileAndExecute()
   call assert_match("&& '\./main file.exe'", g:build_command, 'quoted compiled-program invocation')
   for [l:filetype, l:extension, l:want] in [
         \ ['c', 'c', 'gcc -fsanitize=address,undefined,leak -g -pedantic-errors'
@@ -1146,14 +1146,20 @@ function! s:ProjectBuildsForAllFiletypes() abort
   execute 'edit ' . fnameescape(l:root . '/src/main.txt')
   for l:filetype in ['python', 'sh', 'csh', 'perl', 'tcl', 'markdown', 'verilog', 'systemverilog', 'text', 'make', 'cpp', 'cuda']
     let &l:filetype = l:filetype
-    let g:preview_command = ''
-    for l:function in ['CompileCommand', 'CompileAndExcute']
+    for l:function in ['CompileCommand', 'CompileAndExecute']
+      let g:preview_command = ''
       let g:build_command = ''
       try
         call call(function(l:function), [])
       catch
         call assert_report(l:function . ' for ' . l:filetype . ': ' . v:exception)
       endtry
+      if l:filetype ==# 'markdown' && l:function ==# 'CompileCommand'
+        call assert_equal('markdown-preview-enhanced.openPreview', g:preview_command, 'preview project Markdown')
+        call assert_equal('', g:build_command, 'Markdown preview skips the project build')
+        continue
+      endif
+      call assert_equal('', g:preview_command, 'project build skips preview')
       call assert_match('cd ' . escape(shellescape(l:root), '\.^$~[]*') . s:build_prefix . 'make -j12',
             \ g:build_command, l:function . ' prefers the project for ' . l:filetype)
       call assert_notmatch('/usr/bin/env\|iverilog\|gtkwave', g:build_command,
@@ -1164,7 +1170,6 @@ function! s:ProjectBuildsForAllFiletypes() abort
         call assert_match(' && if ', g:build_command, 'compile-and-run includes executable launch')
       endif
     endfor
-    call assert_equal('', g:preview_command, 'Markdown preview does not override a project build')
   endfor
 
   " Auxiliary classification wins even when its filetype has a standalone command.
@@ -1173,7 +1178,7 @@ function! s:ProjectBuildsForAllFiletypes() abort
   belowright new
   setlocal buftype=nofile filetype=python
   let l:auxiliary = win_getid()
-  for l:function in ['CompileCommand', 'CompileAndExcute']
+  for l:function in ['CompileCommand', 'CompileAndExecute']
     call win_gotoid(l:auxiliary)
     let g:build_command = ''
     call call(function(l:function), [])
@@ -1192,7 +1197,7 @@ function! s:ProjectBuildsForAllFiletypes() abort
     autocmd SourceCmd */.vim/vimrc let g:compile_vim_reloaded = 1
   augroup END
   try
-    call CompileAndExcute()
+    call CompileAndExecute()
     call assert_equal(1, g:compile_vim_reloaded, 'Vim compile-and-run retains its configuration reload')
     call assert_equal('', g:build_command, 'Vim reload bypasses the project build')
   finally
@@ -1200,14 +1205,16 @@ function! s:ProjectBuildsForAllFiletypes() abort
   endtry
   call delete(l:root . '/Makefile')
   setlocal filetype=markdown
-  let g:preview_command = ''
-  call CompileCommand()
-  call assert_equal('', g:preview_command, 'compile-only never opens a viewer')
-  call CompileAndExcute()
-  call assert_equal('markdown-preview-enhanced.openPreview', g:preview_command)
-  call assert_equal('', g:build_command, 'standalone Markdown skips build')
+  for l:function in ['CompileCommand', 'CompileAndExecute']
+    let g:preview_command = ''
+    let g:build_command = ''
+    call call(function(l:function), [])
+    call assert_equal('markdown-preview-enhanced.openPreview', g:preview_command, l:function)
+    call assert_equal('', g:build_command, 'standalone Markdown skips build')
+  endfor
   call assert_match('CompileAndExecute()', maparg(',<F2>', 'n'))
   call assert_true(exists('*CompileAndExecute'))
+  call assert_false(exists('*CompileAndExcute'), 'remove the misspelled alias')
 endfunction
 
 function! s:BuildRoutingIgnoresFilenames() abort
@@ -1234,7 +1241,7 @@ function! s:BuildRoutingIgnoresFilenames() abort
       call setfperm(l:root . '/build/main.exe', 'rwx------')
       execute 'edit ' . fnameescape(l:root . '/main.c')
       setlocal filetype=c
-      call CompileAndExcute()
+      call CompileAndExecute()
       let l:output = system(g:build_command)
       call assert_equal(0, v:shell_error, 'successful compiler fixture')
       call assert_equal("NEW_PROGRAM\n", l:output, 'run the new single-file executable: ' . l:name)
@@ -1265,7 +1272,7 @@ function! s:ProjectExecutableLocations() abort
   call writefile([''], l:root . '/Makefile')
   call writefile(['int main(void) { return 0; }'], l:root . '/src/main file.c')
   execute 'edit ' . fnameescape(l:root . '/src/main file.c')
-  call CompileAndExcute()
+  call CompileAndExecute()
   let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
   let l:shells = ['/bin/sh'] + (executable('zsh') ? [exepath('zsh')] : [])
   for l:location in ['build/', '', 'src/']
@@ -1318,7 +1325,7 @@ function! s:ProjectExecutableLocations() abort
   call writefile(['#!/bin/sh', 'echo UNIQUE'], l:root . '/another.exe')
   call setfperm(l:root . '/another.exe', 'rwx------')
   execute 'edit ' . fnameescape(l:root . '/Makefile')
-  call CompileAndExcute()
+  call CompileAndExecute()
   let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
   call assert_equal("UNIQUE\n", system('cd ' . shellescape(l:root) . ' && ' . l:run),
         \ 'shared project and source directory counts only once')
@@ -1358,7 +1365,7 @@ function! s:ProjectBuilds() abort
     call assert_equal(0, v:shell_error, l:generator . ' builds with project flags: ' . l:output)
     " Execute the real run branch after the build, including extensionless CMake outputs.
     command! -bang -nargs=* AsyncRun let g:build_command = <q-args>
-    call CompileAndExcute()
+    call CompileAndExecute()
     let l:run = strpart(g:build_command, stridx(g:build_command, ' && if ') + 4)
     let l:output = system('cd ' . shellescape(l:root) . ' && ' . l:run)
     call assert_equal(0, v:shell_error, l:generator . ' executes the built program: ' . l:output)
@@ -1401,7 +1408,7 @@ function! s:SystemVerilogBuild() abort
     call assert_match('JumpToTerm(1)', g:build_command, 'compile shortcut keeps terminal behavior')
     call assert_notmatch('&& vvp\|gtkwave', g:build_command, 'SystemVerilog compile-only does not simulate')
     let g:build_command = ''
-    call CompileAndExcute()
+    call CompileAndExecute()
     call assert_match('iverilog -g2012 ', g:build_command, 'run shortcut runs SystemVerilog')
     call assert_match('&& vvp', g:build_command, 'run shortcut simulates after compiling')
     call assert_match("gtkwave 'top file.vcd'", g:build_command, 'run shortcut opens its waveform')
@@ -1414,7 +1421,7 @@ function! s:SystemVerilogBuild() abort
   endfor
   execute 'edit ' . fnameescape(l:root . '/helper file.v')
   setlocal filetype=verilog
-  call CompileAndExcute()
+  call CompileAndExecute()
   let l:cmd = strpart(g:build_command, stridx(g:build_command, ' cd '))
   call assert_match('iverilog -g2012 ', l:cmd, 'Verilog sees adjacent SystemVerilog')
   if executable('iverilog') && executable('vvp')

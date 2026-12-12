@@ -265,7 +265,7 @@ function! s:SourceWindow() abort
   call assert_equal(0, JumpToTheMainWin(), 'no source window has an explicit result')
   " Both compile helpers must terminate when no eligible window exists.
   call CompileCommand()
-  call CompileAndExcute()
+  call CompileAndExecute()
   execute 'lcd ' . fnameescape(l:cwd)
 endfunction
 
