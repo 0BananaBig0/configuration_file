@@ -63,11 +63,6 @@
             "filetypes": [
                 "systemverilog",
                 "verilog"
-            ],
-            "rootPatterns": [
-                "verible.filelist",
-                ".rules.verible_lint",
-                ".git"
             ]
         },
         "tclsp": {

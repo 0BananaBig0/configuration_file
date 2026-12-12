@@ -812,7 +812,7 @@ function! ConfigureDelayedPlugin()
     return l:paths
   endfunction
   " Keep fallback workspace discovery and compile dispatch in the same order.
-  function! s:ProjectBuildFile(dir) abort
+  function! s:BuildFileInDirectory(dir) abort
     if filereadable(a:dir . '/CMakeLists.txt')
       return 'CMakeLists.txt'
     endif
@@ -841,7 +841,7 @@ function! ConfigureDelayedPlugin()
     endfor
     " Only unmarked trees fall back to the nearest buildable project.
     for l:dir in l:paths
-      let l:file = s:ProjectBuildFile(l:dir)
+      let l:file = s:BuildFileInDirectory(l:dir)
       if !empty(l:file)
         return l:dir . '/' . l:file
       endif
@@ -1884,7 +1884,9 @@ function! ConfigureManualLoadPlugin()
       set guifont=FantasqueSansMNerdFontMono\ 15
       call plug#load('vimspector')
     endif
-    call JumpToTheMainWin()
+    if s:IsAuxiliaryBuffer() && !JumpToTheMainWin()
+      return
+    endif
     if &filetype=='python'
       let l:configuration = EnablePythonProjectDebug() == 1 ? 'python: project' : 'python: single-file'
     elseif &filetype=='tcl'
@@ -2410,22 +2412,39 @@ function! SetGeneralKeyMaps()
   endfunction
   noremap <LocalLeader><F2> :<C-u>call CompileAndExecute()<CR>
   noremap <Leader><F2> :<C-u>call CompileCommand()<CR>
-  function! CPPCompilation(build_info={})
-    let l:cpp_workspace_root = WorkspaceRoot()
-    let l:cur_file_path = GetCurrentBufferDirectory()
-    let l:all_possible_paths = [l:cpp_workspace_root]
-          \ + reverse(s:AncestorPaths(l:cur_file_path, [l:cpp_workspace_root]))
-    " Optional output metadata avoids classifying builds by command text.
-    let a:build_info.project = 1
-    let l:capture = executable('bear') ? 'bear --append -- ' : ''
-    let l:jobs = get(g:, 'build_jobs', 12)
-    if type(l:jobs) != v:t_number || l:jobs < 1
-      let l:jobs = 12
+  function! s:ProjectBuildFile(dir, info) abort
+    let l:markers = {}
+    let a:info.root = WorkspaceRoot(a:dir, l:markers)
+    let a:info.marker = fnamemodify(l:markers[a:dir], ':t')
+    " Root discovery skips these boundaries even when editing directly in them.
+    if a:dir ==# '/' || a:dir ==# s:UserHome()
+      return [a:dir, s:BuildFileInDirectory(a:dir)]
     endif
-    for l:possible_path in l:all_possible_paths
-      let l:build_file = s:ProjectBuildFile(l:possible_path)
+    " Without an explicit marker, root discovery already checked the build files.
+    if index(g:root_patterns, a:info.marker) < 0
+      return [a:info.root, a:info.marker]
+    endif
+    " Prefer the workspace build, then walk down toward the source.
+    for l:dir in [a:info.root] + reverse(s:AncestorPaths(a:dir, [a:info.root]))
+      let l:file = s:BuildFileInDirectory(l:dir)
+      if !empty(l:file)
+        return [l:dir, l:file]
+      endif
+    endfor
+    return ['', '']
+  endfunction
+  function! CPPCompilation(build_info={})
+    let l:cur_file_path = GetCurrentBufferDirectory()
+    let [l:build_dir, l:build_file] = s:ProjectBuildFile(l:cur_file_path, a:build_info)
+    let a:build_info.project = !empty(l:build_file)
+    if a:build_info.project
+      let l:capture = executable('bear') ? 'bear --append -- ' : ''
+      let l:jobs = get(g:, 'build_jobs', 12)
+      if type(l:jobs) != v:t_number || l:jobs < 1
+        let l:jobs = 12
+      endif
       if l:build_file ==# 'CMakeLists.txt'
-        let l:cmakelist_path = ' cd '.shellescape(l:possible_path, 1)
+        let l:cmakelist_path = ' cd '.shellescape(l:build_dir, 1)
             \ .' && cmake -DCMAKE_BUILD_TYPE=Debug -DCMAKE_VERBOSE_MAKEFILE=ON'
         if !executable('ccache')
           echo "ccache is not installed."
@@ -2437,15 +2456,12 @@ function! SetGeneralKeyMaps()
             \ .' && '.l:capture.'cmake --build build --parallel '.l:jobs
       endif
       if l:build_file =~# '\.pro$'
-        return ' cd '.shellescape(l:possible_path, 1).' && mkdir -p build && qmake -o build/Makefile'
+        return ' cd '.shellescape(l:build_dir, 1).' && mkdir -p build && qmake -o build/Makefile'
             \ .' && '.l:capture.'make -C build -j'.l:jobs
       endif
-      if !empty(l:build_file)
-        let l:tool = l:build_file ==# 'SConstruct' ? 'scons' : 'make'
-        return ' cd '.shellescape(l:possible_path, 1).' && '.l:capture.l:tool.' -j'.l:jobs
-      endif
-    endfor
-    let a:build_info.project = 0
+      let l:tool = l:build_file ==# 'SConstruct' ? 'scons' : 'make'
+      return ' cd '.shellescape(l:build_dir, 1).' && '.l:capture.l:tool.' -j'.l:jobs
+    endif
     if &filetype=='cuda'
       if expand('%:e') ==? 'cuh'
         return ''
@@ -2513,12 +2529,14 @@ function! SetGeneralKeyMaps()
         return
       endif
       let l:program_name = expand('%:t:r').'.exe'
-      let l:interpreter = get({'python': 'python3', 'sh': 'bash', 'csh': 'csh',
+      let l:interpreter = get({'python': 'python3', 'sh': 'bash', 'zsh': 'zsh', 'csh': 'csh',
             \ 'perl': 'perl', 'tcl': 'tclsh'}, &ignorecase ? tolower(&filetype) : &filetype, '')
       if l:build_info.project
         exec l:compile_exec.l:cpp_compilation.s:ProjectLaunchCommand()
       elseif &filetype=='markdown'
         CocCommand markdown-preview-enhanced.openPreview
+      elseif &filetype=='tcl' && expand('%:t') =~? '\.\%(xdc\|dofile\|tessent_startup\)$'
+        return
       elseif !empty(l:interpreter)
         exec l:compile_exec.' /usr/bin/env '.l:interpreter.' '.shellescape(expand('%:p'), 1)
       elseif &filetype=='verilog' || &filetype=='systemverilog'

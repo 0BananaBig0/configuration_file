@@ -297,6 +297,22 @@ function! s:DebuggerLaunch() abort
     call assert_equal(empty(l:want) ? [] : [{'configuration': l:want}],
           \ g:launch_settings, l:filetype . ' launches the selected debug configuration once')
   endfor
+  setlocal filetype=markdown
+  call writefile(['int main() {}'], l:root . '/main.cpp')
+  execute 'belowright split ' . fnameescape(l:root . '/main.cpp')
+  let l:source = win_getid()
+  let g:launch_settings = []
+  call LaunchVimspector()
+  call assert_equal(l:source, win_getid(), 'debug the active source even with an older Markdown split')
+  call assert_equal([{'configuration': 'cpp: launch'}], g:launch_settings)
+  call win_gotoid(l:source)
+  only!
+  belowright new
+  setlocal buftype=nofile
+  let g:launch_settings = []
+  call LaunchVimspector()
+  call assert_equal(l:source, win_getid(), 'an auxiliary window still redirects to the source')
+  call assert_equal([{'configuration': 'cpp: launch'}], g:launch_settings)
   unlet g:launch_settings
 endfunction
 
@@ -1009,7 +1025,7 @@ function! s:InterpreterCommands() abort
   try
     for [l:filetype, l:interpreter] in [
           \ ['python', 'python3'], ['sh', 'bash'], ['csh', 'csh'],
-          \ ['perl', 'perl'], ['tcl', 'tclsh']]
+          \ ['perl', 'perl'], ['tcl', 'tclsh'], ['zsh', 'zsh']]
       let l:file = s:fixtures . "/script ' % # $ ( ) |." . l:filetype
       call writefile(['# interpreter fixture'], l:file)
       execute 'edit ' . fnameescape(l:file)
@@ -1021,6 +1037,16 @@ function! s:InterpreterCommands() abort
       let g:build_command = ''
       call CompileCommand()
       call assert_equal('', g:build_command, 'compile-only does not execute standalone ' . l:filetype)
+    endfor
+
+    for l:name in ['tool.xdc', 'tool.dofile', 'tool.tessent_startup', '.tessent_startup', '.dofile', '.xdc']
+      let l:file = s:fixtures . '/' . l:name
+      call writefile(['# tool-specific commands'], l:file)
+      execute 'edit ' . fnameescape(l:file)
+      setlocal filetype=tcl
+      let g:build_command = ''
+      call CompileAndExecute()
+      call assert_equal('', g:build_command, 'do not run ' . l:name . ' with tclsh')
     endfor
 
     " Invoking Bash as sh enables POSIX mode and changes errexit in substitutions.
@@ -1075,21 +1101,41 @@ function! s:BuildRootFallback() abort
   execute 'edit ' . fnameescape(l:root . '/src/deep/main.cpp')
   let l:patterns = g:root_patterns
   try
-    " Ignore ambient Git markers while testing the fallback.
-    let g:root_patterns = ['.root']
+    " Ignore ambient .git and .root markers above the temporary directory.
+    let g:root_patterns = ['.vimrc-test-root']
     for [l:file, l:tool] in [['CMakeLists.txt', 'cmake'], ['Makefile', 'make'],
           \ ['makefile', 'make'], ['GNUmakefile', 'make'], ['app.pro', 'qmake'], ['SConstruct', 'scons']]
       call writefile([], l:root . '/' . l:file)
       call assert_equal(l:root, WorkspaceRoot(), l:file . ' locates the parent project')
-      call assert_match(l:tool, CPPCompilation(), l:file . ' selects the project build')
+      let l:info = {}
+      call assert_match(l:tool, CPPCompilation(l:info), l:file . ' selects the project build')
+      call assert_equal([l:root, l:file], [get(l:info, 'root', ''), get(l:info, 'marker', '')],
+            \ 'fallback identifies the build file that supplied the workspace')
       call delete(l:root . '/' . l:file)
     endfor
     call writefile([], l:root . '/CMakeLists.txt')
     call writefile([], l:root . '/src/Makefile')
     call assert_equal(l:root . '/src', WorkspaceRoot(), 'nearest build file wins without markers')
-    call writefile([], l:root . '/.root')
+    call writefile([], l:root . '/.vimrc-test-root')
     call assert_equal(l:root, WorkspaceRoot(), 'explicit markers outrank closer build files')
     call assert_match('cmake --build', CPPCompilation())
+    let g:root_patterns = ['SConstruct']
+    call writefile([], l:root . '/SConstruct')
+    call assert_match('cmake --build', CPPCompilation(), 'SConstruct as a marker keeps CMake priority')
+
+    " The home directory is never searched as an ancestor, but can itself be built.
+    let l:home = $HOME
+    let l:sudo_user = getenv('SUDO_USER')
+    try
+      let $HOME = l:root . '/src'
+      unlet $SUDO_USER
+      call assert_equal($HOME . '/deep', WorkspaceRoot())
+      execute 'edit ' . fnameescape($HOME . '/main.cpp')
+      call assert_match(s:build_prefix . 'make -j12', CPPCompilation(), 'build in the current home directory')
+    finally
+      let $HOME = l:home
+      call setenv('SUDO_USER', l:sudo_user)
+    endtry
   finally
     let g:root_patterns = l:patterns
   endtry
@@ -1127,6 +1173,8 @@ function! s:BuildCommands() abort
     call assert_match('cd ' . escape(shellescape(l:root), '\.^$~[]*') . ' &&', l:command, 'quoted build root')
     call assert_match(l:want, l:command, l:marker . ' selects its build tool')
     call assert_equal(1, l:info.project, l:marker . ' selects project execution')
+    call assert_equal([l:root, '.git'], [get(l:info, 'root', ''), get(l:info, 'marker', '')],
+          \ 'the workspace marker is independent of the selected build file')
     if l:marker ==# 'CMakeLists.txt'
       call assert_match(s:build_prefix . 'cmake --build build --parallel 12', l:command,
             \ 'CMake delegates to its generator with optional Bear capture')
@@ -1203,6 +1251,13 @@ function! s:ProjectBuildsForAllFiletypes() abort
   call mkdir(l:root . '/.git', 'p')
   call mkdir(l:root . '/src', 'p')
   call writefile([''], l:root . '/Makefile')
+  for l:name in ['test.zsh', 'tool.xdc', 'tool.dofile', '.tessent_startup']
+    execute 'edit ' . fnameescape(l:root . '/src/' . l:name)
+    let &l:filetype = l:name ==# 'test.zsh' ? 'zsh' : 'tcl'
+    let g:build_command = ''
+    call CompileAndExecute()
+    call assert_match(s:build_prefix . 'make -j12', g:build_command, l:name . ' keeps the project build')
+  endfor
   call writefile(['source'], l:root . '/src/main.txt')
   execute 'edit ' . fnameescape(l:root . '/src/main.txt')
   for l:filetype in ['python', 'sh', 'csh', 'perl', 'tcl', 'markdown', 'verilog', 'systemverilog', 'text', 'make', 'cpp', 'cuda']

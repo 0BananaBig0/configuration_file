@@ -158,6 +158,10 @@ endfunction
 
 function! s:CocSettings() abort
   let l:cfg = json_decode(join(readfile(s:repo . '/coc-settings.json'), "\n"))
+  call assert_equal(g:root_patterns, l:cfg['workspace.rootPatterns'], 'Coc and Vim agree on workspace markers')
+  for [l:name, l:server] in items(l:cfg.languageserver)
+    call assert_false(has_key(l:server, 'rootPatterns'), l:name . ' uses the global root markers')
+  endfor
   call assert_equal('<Plug>(coc-codeaction-refactor-selected)', maparg('[f', 'x'))
   call assert_equal('<Plug>(coc-refactor)', maparg('[f', 'n'))
   call assert_equal(95, get(l:cfg, 'snippets.priority', 90))
