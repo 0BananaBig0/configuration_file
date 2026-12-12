@@ -136,6 +136,11 @@ function! s:LargeFiles() abort
     let l:source = win_getid()
     split
     call win_execute(l:source, 'close')
+    call assert_false(has_key(b:large_file_restore.windows, l:source), 'forget closed split settings')
+    new
+    let l:temporary = win_getid()
+    close
+    call assert_false(has_key(b:large_file_restore.windows, l:temporary), 'forget a split that changed buffers')
     tab split
     call writefile(['short'], l:path)
     edit!
@@ -153,6 +158,13 @@ endfunction
 
 function! s:CocSettings() abort
   let l:cfg = json_decode(join(readfile(s:repo . '/coc-settings.json'), "\n"))
+  call assert_false(get(l:cfg, 'workspace.workspaceFolderCheckCwd', 1), 'cwd cannot override nearer markers')
+  let l:bottom_up = get(l:cfg, 'workspace.bottomUpFiletypes', [])
+  for l:ft in ['c', 'cpp', 'verilog', 'systemverilog', 'python']
+    call assert_true(index(l:bottom_up, '*') >= 0 || index(l:bottom_up, l:ft) >= 0, l:ft . ' uses nearest marker')
+  endfor
+  call assert_true(l:cfg['suggest.noselect'])
+  call assert_false(has_key(l:cfg, 'suggest.selection'), 'manual selection needs no preselection policy')
   let l:sv = l:cfg.languageserver.svlangserver.settings
   call assert_notmatch('1364-2005', l:sv['systemverilog.launchConfiguration'])
   call assert_match('\<vh\>', join(l:sv['systemverilog.includeIndexing']))

@@ -825,15 +825,22 @@ function! s:MultipleTerminals() abort
 endfunction
 
 function! s:NativeHelpers() abort
-  " With gdefault, explicit /g would leave repeated unwanted characters behind.
   enew
   set gdefault
   setlocal expandtab tabstop=4
-  call setline(1, ["a\r\rb\u200b\u200bc   ", "\talpha\tbeta  ", 'plain'])
-  call cursor(1, 1)
+  call setline(1, ["a\r\rb\u200b\u200bc  \r", "\tprint('a\tb')  ", "plain\u200b"])
+  call cursor(3, 3)
+  call JumpToTerm(1)
+  call feedkeys('', 'xt')
+  call assert_equal([3, 3], [line('.'), col('.')], 'no terminal leaves the source cursor alone')
   call RetabAndDeleteTraillingUselessChars()
-  call assert_equal(['abc', '    alpha   beta', 'plain'], getline(1, '$'),
-        \ 'cleanup removes every CR and zero-width space, expands tabs and trims whitespace')
+  call assert_equal(["a\r\rb\u200b\u200bc", "    print('a\tb')", 'plain'], getline(1, '$'),
+        \ 'cleanup only changes indentation and trailing characters')
+  setlocal filetype=markdown
+  call setline(1, ['hard break  ', 'soft break ', '   ', "mixed\u200b ", "break  \r"])
+  call RetabAndDeleteTraillingUselessChars()
+  call assert_equal(['hard break  ', 'soft break', '', 'mixed', 'break  '], getline(1, '$'),
+        \ 'clean mixed whitespace in one pass and keep Markdown hard breaks')
 
   " Catch byte slicing and ignored line/block/exclusive selection modes.
   enew
@@ -1421,6 +1428,24 @@ function! s:SystemVerilogBuild() abort
   command! -bang -nargs=* AsyncRun let g:build_command = <q-args>
   let l:root = s:fixtures . '/systemverilog [one] project'
   call mkdir(l:root . '/.git', 'p')
+  for [l:ext, l:ft] in [['v', 'verilog'], ['sv', 'systemverilog']]
+    let l:header = l:root . '/only.' . l:ext . 'h'
+    call writefile(['// header'], l:header)
+    execute 'edit! ' . fnameescape(l:header)
+    let &l:filetype = l:ft
+    let g:build_command = ''
+    call CompileCommand()
+    call assert_equal('', g:build_command, l:ext . ' header alone has no compile inputs')
+    call CompileAndExecute()
+    call assert_equal('', g:build_command, l:ext . ' header alone cannot simulate')
+    execute 'edit ' . fnameescape(l:root . '/first.' . l:ext)
+    let &l:filetype = l:ft
+    call setline(1, 'module first; endmodule')
+    let g:build_command = ''
+    call CompileCommand()
+    call assert_match('iverilog ', g:build_command, 'first unsaved .' . l:ext . ' can compile')
+  endfor
+  bwipeout!
   let l:source = l:root . '/top file.sv'
   call writefile(['module top;', 'initial begin',
         \ 'string message;', 'message = "SV PASS";', '$display("%s", message);',

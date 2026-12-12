@@ -1054,16 +1054,12 @@ function! ConfigureDelayedPlugin()
         let l:target_win = l:win['winid']
       endif
     endfor
-    if l:target_win != -1
-      call win_gotoid(l:target_win)
+    if l:target_win != -1 && win_gotoid(l:target_win) && &buftype ==# 'terminal'
       " 'number' is window-local: force it off on the terminal window
       setlocal nonumber norelativenumber
-      call feedkeys("\<C-Bslash>\<C-n>", 'n')
+      call feedkeys("\<C-Bslash>\<C-n>" . (a:go_to_top ? 'gg' : ''), 'n')
       let t:term_buf = l:target_buf
       exec 'resize ' . a:height
-    endif
-    if a:go_to_top != 0
-      call feedkeys("gg", 'n')
     endif
   endfunction
   function! ToggleTerminal(height = 18)
@@ -2279,6 +2275,9 @@ augroup Local_Autocmd_Group
         \ | let b:large_file_restore.source = get(b:large_file_restore.windows, win_getid(), []) | endif
   autocmd WinNew * if exists('b:large_file_restore.source')
         \ | let b:large_file_restore.windows[win_getid()] = b:large_file_restore.source | endif
+  " A closed split may have switched buffers, so prune on return to the large file.
+  autocmd WinEnter,BufWinEnter * if exists('b:large_file_restore')
+        \ | call filter(b:large_file_restore.windows, {id, _ -> win_id2tabwin(id)[0]}) | endif
   autocmd FileType * call SetIndent()
   autocmd BufNewFile * call SetTitle()
   " Disable automatic word wrap which is enabled by filetype plugin indent on
@@ -2451,11 +2450,15 @@ function! SetGeneralKeyMaps()
       let l:compiler = 'iverilog *.v'
       let l:source_files = readdir(l:cur_file_path,
             \ {name -> name !~# '^\.' && name =~# '\.\%(v\|sv\)$' && filereadable(l:cur_file_path.'/'.name)})
+      " AsyncRun saves a new buffer after this command is constructed.
+      if index(['v', 'sv'], expand('%:e')) >= 0 && index(l:source_files, expand('%:t')) < 0
+        call add(l:source_files, expand('%:t'))
+      endif
+      if empty(l:source_files)
+        echomsg 'No .v or .sv source files found in ' . l:cur_file_path
+        return ''
+      endif
       if &filetype=='systemverilog' || match(l:source_files, '\C\.sv$') >= 0
-        " AsyncRun saves a new buffer after this command is constructed.
-        if index(['v', 'sv'], expand('%:e')) >= 0 && index(l:source_files, expand('%:t')) < 0
-          call add(l:source_files, expand('%:t'))
-        endif
         let l:compiler = 'iverilog -g2012 '.join(map(l:source_files,
               \ {_, name -> shellescape(l:cur_file_path.'/'.name, 1)}), ' ')
       endif
@@ -2499,6 +2502,9 @@ function! SetGeneralKeyMaps()
       let l:compile_exec = ':AsyncRun -cwd=$(VIM_FILEDIR) -strip -rows=3 -listed=1 -hidden=1 -focus=0 -post=call\ JumpToTerm()'
       let l:build_info = {}
       let l:cpp_compilation = CPPCompilation(l:build_info)
+      if empty(l:cpp_compilation)
+        return
+      endif
       let l:program_name = expand('%:t:r').'.exe'
       let l:interpreter = get({'python': 'python3', 'sh': 'bash', 'csh': 'csh',
             \ 'perl': 'perl', 'tcl': 'tclsh'}, &ignorecase ? tolower(&filetype) : &filetype, '')
@@ -2529,6 +2535,9 @@ function! SetGeneralKeyMaps()
       let l:compile_only = ':AsyncRun! -cwd=$(VIM_FILEDIR) -strip -rows=3 -hidden=1 -focus=0 -post=call\ JumpToTerm(1)'
       let l:build_info = {}
       let l:cpp_compilation = CPPCompilation(l:build_info)
+      if empty(l:cpp_compilation)
+        return
+      endif
       if l:build_info.project || &filetype=='cuda'
             \ || &filetype=='verilog' || &filetype=='systemverilog'
             \ || ((&filetype=='c' || &filetype=='cpp')
@@ -2565,11 +2574,17 @@ function! SetGeneralKeyMaps()
   noremap <LocalLeader>u :<C-u>nohlsearch<CR>
   function! RetabAndDeleteTraillingUselessChars()
     normal! ms
-    %retab!
-    %s/\s\+$//e
-    " gdefault already replaces every occurrence; /g would reverse it.
-    %s/\r//e
-    %s/\%u200b//e
+    if has('patch-9.1.1544')
+      %retab! -indentonly
+    elseif &l:expandtab
+      keeppatterns %s/^\s*\t\s*/\=repeat(' ', indent('.'))/e
+    endif
+    if &filetype ==# 'markdown'
+      " Two trailing spaces after text mark a hard line break.
+      keeppatterns %s/[ \t\r\u200b]\+$/\=col('.') > 1 && submatch(0) =~# '  [\r\u200b]*$' ? '  ' : ''/e
+    else
+      keeppatterns %s/[ \t\r\u200b]\+$//e
+    endif
     normal! `s
   endfunction
   " Ctrl-Enter/Space在普通模式下像插入模式一样使用回车/Space

@@ -81,6 +81,8 @@
             "trace.server": "off"
         }
     },
+    "workspace.bottomUpFiletypes": ["*"],
+    "workspace.workspaceFolderCheckCwd": false,
     "workspace.rootPatterns": [
         ".git",
         ".hg",
@@ -139,7 +141,6 @@
     "suggest.detailField": "preview",
     "suggest.maxCompleteItemCount": 18,
     "suggest.noselect": true,
-    "suggest.selection": "recentlyUsedByPrefix",
     "suggest.virtualText": true,
     "suggest.localityBonus": true,
     "suggest.languageSourcePriority": 99,
