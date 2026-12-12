@@ -3,23 +3,25 @@ set nocompatible noswapfile
 let s:repo = expand('<sfile>:p:h:h')
 execute 'source ' . fnameescape(get(g:, 'vimrc_under_test', s:repo . '/vimrc'))
 call timer_stopall()
+call assert_false(empty(maparg(',w', 'n')), 'save works before delayed plugin setup')
+call assert_false(empty(maparg(',<F2>', 'n')), 'compile mapping is available during startup')
 " Plugin helpers become available in their owning configuration phase.
 let s:vimrc_sid = filter(getscriptinfo(),
       \ {_, script -> script.name ==# fnamemodify(get(g:, 'vimrc_under_test', s:repo . '/vimrc'), ':p')})[0].sid
 for s:helper in ['ConfigureMarkdownPlugin', 'ConfigureWhichKey',
       \ '<SNR>' . s:vimrc_sid . '_ShortcutGroups',
       \ '<SNR>' . s:vimrc_sid . '_WhichKeyMap',
-      \ '<SNR>' . s:vimrc_sid . '_ShowVisualWhichKey',
-      \ '<SNR>' . s:vimrc_sid . '_UserHome']
+      \ '<SNR>' . s:vimrc_sid . '_ShowVisualWhichKey']
   call assert_false(exists('*' . s:helper), s:helper . ' waits for plugin configuration')
 endfor
+call assert_equal(call(function('<SNR>' . s:vimrc_sid . '_UserHome'), []) . '/.vim/undodir',
+      \ &undodir, 'undo setup has the home helper before plugin configuration')
 call SetGeneralKeyMaps()
 call ConfigureDelayedPlugin()
 call assert_true(exists('*ConfigureMarkdownPlugin'), 'delayed Markdown helper is available')
 call assert_true(exists('*ConfigureWhichKey'), 'delayed WhichKey helper is available')
 call assert_true(exists('*<SNR>' . s:vimrc_sid . '_ShortcutGroups'), 'shared metadata is available after delayed configuration')
 call assert_true(exists('*<SNR>' . s:vimrc_sid . '_WhichKeyMap'), 'WhichKey builder is available after delayed configuration')
-call assert_false(exists('*<SNR>' . s:vimrc_sid . '_UserHome'), 'manual home helper waits for manual configuration')
 call ConfigureManualLoadPlugin()
 call assert_true(exists('*<SNR>' . s:vimrc_sid . '_UserHome'), 'manual home helper is available')
 set hidden noconfirm
@@ -28,29 +30,31 @@ call mkdir(s:fixtures . '/.git', 'p')
 
 function! s:ManualConfigurationReload() abort
   " Reconfiguration must replace its handler without clearing CoC's handler.
-  let l:coc = autocmd_get({'group': 'Plugin_Configuration_Group', 'event': 'CursorHold'})
+  let l:coc = autocmd_get({'group': 'Coc_Group', 'event': 'CursorHold'})
   call assert_false(empty(l:coc), 'CoC highlight handler exists before reconfiguration')
+  call assert_notmatch('augroup', l:coc[0].cmd, 'CursorHold only runs the highlight command')
+  call assert_match("diagnosticToggle')", maparg('[g', 'n'), 'global diagnostics toggle both ways')
   call ConfigureManualLoadPlugin()
-  call assert_equal(1, len(autocmd_get({'group': 'Plugin_Configuration_Group',
+  call assert_equal(1, len(autocmd_get({'group': 'Vimspector_Group',
         \ 'event': 'User', 'pattern': 'VimspectorTerminalOpened'})),
         \ 'manual reconfiguration registers the terminal handler once')
-  call assert_equal(l:coc, autocmd_get({'group': 'Plugin_Configuration_Group',
+  call assert_equal(l:coc, autocmd_get({'group': 'Coc_Group',
         \ 'event': 'CursorHold'}), 'manual reconfiguration preserves CoC highlighting')
 endfunction
 
 function! s:FiletypeLoading() abort
-  " Keep native detection and the plugin runtime-path state of existing files.
+  " The explicit *.v override also applies to files with Coq content.
+  call writefile(['Definition answer := 42.'], s:fixtures . '/coq.v')
+  execute 'edit! ' . fnameescape(s:fixtures . '/coq.v')
+  call assert_equal('verilog', &filetype)
+  call assert_match('/automatic-verilog', &runtimepath)
   call mkdir(s:fixtures . '/include', 'p')
-  for [l:path, l:lines, l:type, l:plugin] in [
-        \ ['/coq.v', ['Definition answer := 42.'], 'coq', 'automatic-verilog'],
-        \ ['/include/existing', ['ordinary content'], '', 'vim-c-cpp-modern']]
-    let l:loaded = stridx(&runtimepath, '/' . l:plugin) >= 0
-    call writefile(l:lines, s:fixtures . l:path)
-    execute 'edit! ' . fnameescape(s:fixtures . l:path)
-    call assert_equal(l:type, &filetype, 'existing file keeps native detection')
-    call assert_equal(l:loaded, stridx(&runtimepath, '/' . l:plugin) >= 0,
-          \ 'existing file preserves plugin runtime-path state')
-  endfor
+  let l:loaded = stridx(&runtimepath, '/vim-c-cpp-modern') >= 0
+  call writefile(['ordinary content'], s:fixtures . '/include/existing')
+  execute 'edit! ' . fnameescape(s:fixtures . '/include/existing')
+  call assert_equal('', &filetype, 'existing file keeps native detection')
+  call assert_equal(l:loaded, stridx(&runtimepath, '/vim-c-cpp-modern') >= 0,
+        \ 'existing file preserves plugin runtime-path state')
 endfunction
 
 function! s:UnicodeFiles() abort
@@ -76,8 +80,8 @@ endfunction
 
 function! s:ExistingFileTypes() abort
   " Catch files losing their configured syntax after saving and reopening.
-  for [l:ext, l:want] in [['dofile', 'tcl'], ['pdl', 'tcl'],
-        \ ['pdl.test', 'tcl'], ['tessent_startup', 'tcl'], ['stil', 'stil'],
+  for [l:ext, l:want] in [['dofile', 'tcl'], ['pdl', 'pdl'], ['vh', 'verilog'],
+        \ ['pdl.test', 'pdl'], ['upf', 'upf'], ['sdc', 'sdc'], ['tessent_startup', 'tcl'], ['stil', 'stil'],
         \ ['launch', 'xml'], ['qrc', 'xml'], ['conf', 'xml']]
     let l:path = s:fixtures . '/existing.' . l:ext
     call writefile(['ordinary content'], l:path)
@@ -86,6 +90,87 @@ function! s:ExistingFileTypes() abort
     execute 'edit! ' . fnameescape(s:fixtures . '/new.' . l:ext)
     call assert_equal(l:want, &filetype, 'new ' . l:ext . ' detection')
   endfor
+endfunction
+
+function! s:NewFileFormats() abort
+  for l:ext in ['xml', 'qrc', 'launch', 'csv', 'json']
+    execute 'edit! ' . fnameescape(s:fixtures . '/data.' . l:ext)
+    call assert_equal([''], getline(1, '$'), l:ext . ' starts without a decorative header')
+  endfor
+  for l:ext in ['upf', 'sdc', 'xdc', 'pdl.test']
+    execute 'edit! ' . fnameescape(s:fixtures . '/constraints.' . l:ext)
+    call assert_match('File Name:', join(getline(1, '$')), l:ext)
+    call assert_equal([], filter(getline(1, '$'), 'v:val !~# "^#" && !empty(v:val)'), l:ext . ' Tcl comments')
+  endfor
+endfunction
+
+function! s:LargeFiles() abort
+  let g:large_file_bytes = 32
+  try
+    for l:name in ['test.log', 'large file.vcd', 'ordinary.cpp']
+      let l:file = s:fixtures . '/' . l:name
+      call writefile([repeat('x', 64)], l:file)
+      execute 'edit! ' . fnameescape(l:file)
+      call assert_equal(0, get(b:, 'matchup_matchparen_enabled', 1))
+      call assert_equal(l:name ==# 'ordinary.cpp', get(b:, 'coc_enabled', 1), l:name)
+      let v:errmsg = ''
+      silent! call ConfigureLargeFileBuffer()
+      call assert_equal('', v:errmsg, 'manual large-file check outside BufReadPre')
+    endfor
+  finally
+    unlet g:large_file_bytes
+  endtry
+endfunction
+
+function! s:CocSettings() abort
+  let l:cfg = json_decode(join(readfile(s:repo . '/coc-settings.json'), "\n"))
+  let l:sv = l:cfg.languageserver.svlangserver.settings
+  call assert_notmatch('1364-2005', l:sv['systemverilog.launchConfiguration'])
+  call assert_match('\<vh\>', join(l:sv['systemverilog.includeIndexing']))
+  call assert_false(empty(l:sv['systemverilog.excludeIndexing']))
+  let l:disabled = get(l:cfg.languageserver.verible, 'disabledFeatures', [])
+  call assert_true(index(l:disabled, 'definition') >= 0)
+  call assert_true(index(l:disabled, 'documentSymbol') >= 0)
+  call assert_equal(-1, index(l:disabled, 'references'))
+  call assert_true(l:cfg['diagnostic.enable'])
+  call assert_false(get(get(l:cfg, '[markdown]', {}), 'diagnostic.enable', 1),
+        \ 'Markdown diagnostics start hidden independently of the global default')
+  call assert_false(get(l:cfg['markdownlint.config'].MD013, 'code_blocks', 1))
+  call assert_false(get(l:cfg, 'suggest.triggerAfterInsertEnter', 0))
+  call assert_equal('', get(l:cfg, 'perl.logFile', ''))
+  call assert_equal(-1, index(l:cfg['clangd.arguments'], '--pretty'))
+  call assert_true(index(l:cfg['clangd.arguments'], '--j=6') >= 0)
+endfunction
+
+function! s:Bookmarks() abort
+  let l:home = $HOME
+  let l:user = $SUDO_USER
+  try
+    let $HOME = s:fixtures . '/home with spaces'
+    let $SUDO_USER = ''
+    execute 'edit! ' . fnameescape(s:fixtures . '/test file.txt')
+    let l:file = BMWorkDirFileLocation()
+    call assert_equal($HOME . '/.vim/.vim-bookmarks' . s:fixtures . '/test file.txt.bookmarks', l:file)
+    call writefile(['keep'], l:file)
+    call assert_equal(['keep'], readfile(BMWorkDirFileLocation()))
+    call assert_notmatch('chown -R', execute('function BMWorkDirFileLocation'))
+  finally
+    let $HOME = l:home
+    let $SUDO_USER = l:user
+  endtry
+endfunction
+
+function! s:GitLazyLoading() abort
+  enew!
+  setlocal filetype=python shiftwidth=7
+  call LoadAndSetGitPlugin()
+  call assert_equal(4, &shiftwidth, 'first Git load replays FileType')
+  call assert_equal(2, exists(':Git'), 'manual loading preserves the exact Fugitive command')
+  call assert_true(exists('*GitGutterGetHunkSummary'), 'GitGutter loads with Fugitive')
+  call assert_match('/git-blame.vim', &runtimepath)
+  setlocal shiftwidth=7
+  call LoadAndSetGitPlugin()
+  call assert_equal(7, &shiftwidth, 'subsequent Git loads preserve local settings')
 endfunction
 
 function! s:LocalOptions() abort
@@ -378,8 +463,10 @@ function! s:MarkdownLazyLoading() abort
   setlocal shiftwidth=8
   let l:other = win_getid()
   execute 'split ' . fnameescape(s:fixtures . '/toc.md')
+  call assert_false(exists('b:coc_diagnostic_disable'), 'Coc owns the buffer toggle')
   for [l:request, l:shiftwidth] in [['first load', 4], ['already loaded', 8]]
     call LoadMarkdownToc(':GenTocGFM')
+    call assert_false(exists('b:coc_diagnostic_disable'), 'TOC loading preserves the buffer toggle')
     call assert_equal(l:shiftwidth, getwinvar(l:other, '&shiftwidth'),
           \ l:request . ' replays filetype defaults only during initialization')
     call win_execute(l:other, 'setlocal shiftwidth=8')
@@ -601,9 +688,10 @@ function! s:ShortcutHelp() abort
 endfunction
 
 try
-  for s:check in ['ManualConfigurationReload', 'FiletypeLoading', 'UnicodeFiles', 'ExistingFileTypes', 'LocalOptions',
+  for s:check in ['ManualConfigurationReload', 'FiletypeLoading', 'UnicodeFiles', 'ExistingFileTypes', 'NewFileFormats',
+        \ 'LargeFiles', 'CocSettings', 'Bookmarks', 'LocalOptions',
         \ 'EnterIndentation', 'AltEnterIndentation', 'HeaderWidth', 'HeaderFileKinds', 'SourceWindow', 'LiteralRootMarkers', 'VisualWhichKey',
-        \ 'InitializeDirectoriesPreservesWindow', 'VimVisualNavigation', 'MarkdownLazyLoading', 'MarkdownMenu', 'MarkdownUpdatePosition', 'ShortcutHelp']
+        \ 'InitializeDirectoriesPreservesWindow', 'VimVisualNavigation', 'MarkdownLazyLoading', 'MarkdownMenu', 'MarkdownUpdatePosition', 'ShortcutHelp', 'GitLazyLoading']
     try
       call call(function('s:' . s:check), [])
     catch

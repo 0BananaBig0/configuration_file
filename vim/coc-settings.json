@@ -37,14 +37,22 @@
             ],
             "settings": {
                 "systemverilog.includeIndexing": [
-                    "**/*.{v,sv,svh}"
+                    "**/*.{v,vh,sv,svh}"
                 ],
-                "systemverilog.excludeIndexing": [],
-                "systemverilog.launchConfiguration": "verilator --lint-only --language 1364-2005"
+                "systemverilog.excludeIndexing": [
+                    "**/simv.daidir/**",
+                    "**/csrc/**",
+                    "**/obj_dir/**"
+                ],
+                "systemverilog.launchConfiguration": "verilator --lint-only"
             }
         },
         "verible": {
             "command": "verible-verilog-ls",
+            "disabledFeatures": [
+                "definition",
+                "documentSymbol"
+            ],
             "args": [
                 "--ruleset=default",
                 "--rules_config_search",
@@ -93,12 +101,14 @@
         "--header-insertion=never",
         "--header-insertion-decorators",
         "--enable-config",
-        "--j=12",
-        "--pch-storage=memory",
-        "--pretty"
+        "--j=6",
+        "--pch-storage=memory"
     ],
     "dialog.floatHighlight": "sym_hilight",
-    "diagnostic.enable": false,
+    "diagnostic.enable": true,
+    "[markdown]": {
+        "diagnostic.enable": false
+    },
     "diagnostic.errorSign": "🌪",
     "diagnostic.hintSign": "💡",
     "diagnostic.infoSign": "📄",
@@ -108,14 +118,13 @@
     "inlayHint.enable": true,
     "markdownlint.config": {
         "MD013": {
-            "line_length": 100
-        },
-        "ignore_code_blocks": true
+            "line_length": 100,
+            "code_blocks": false
+        }
     },
     "markdown-preview-enhanced.singlePreview": false,
     "perl.enable": true,
     "perl.logLevel": 2,
-    "perl.logFile": "${HOME}/.vim/.coc-perl.log",
     "prettier.formatterPriority": -1,
     "prettier.printWidth": 80,
     "prettier.proseWrap": "always",
@@ -132,7 +141,6 @@
     "suggest.noselect": true,
     "suggest.selection": "recentlyUsedByPrefix",
     "suggest.virtualText": true,
-    "suggest.triggerAfterInsertEnter": true,
     "suggest.localityBonus": true,
     "suggest.languageSourcePriority": 99,
     "suggest.removeDuplicateItems": true,
@@ -154,5 +162,5 @@
     "coc.source.word.shortcut": "W",
     "json.schemaDownload.trustedDomains": {
         "https://puremourning.github.io": true
-    },
+    }
 }

@@ -14,7 +14,7 @@ set timeoutlen=1000
 " 匹配括号高亮的时间（单位是十分之一秒）
 set matchtime=1
 " 打开文件时进行解码的猜测列表
-set fileencodings=ucs-bom,utf-8,utf-16,utf-32,shift-jis,gb18030,big5,latin1
+set fileencodings=ucs-bom,utf-8,gb18030,big5,shift-jis,latin1
 " 把当前文件转换为当前系统编码进行处理，这里为utf-8
 set encoding=utf-8
 scriptencoding utf-8
@@ -31,6 +31,9 @@ augroup Auto_Set_FileType_Group
   autocmd BufNewFile */include/* if expand('%:e')=='' && (&filetype == 'conf' || &filetype == '') | setlocal filetype=cpp | endif
   autocmd BufNewFile,BufRead *.launch,*.qrc,*.conf setlocal filetype=xml
   autocmd BufNewFile,BufRead *.v setlocal filetype=verilog
+  autocmd BufNewFile,BufRead *.vh setfiletype verilog
+  autocmd BufNewFile,BufRead *.pdl.test setfiletype pdl
+  autocmd BufNewFile,BufRead *.upf setfiletype upf
   autocmd BufNewFile,BufRead *.tessent_startup,*.dofile setlocal filetype=tcl
   autocmd BufNewFile,BufRead *.stil setlocal filetype=stil
 augroup END
@@ -112,9 +115,9 @@ Plug 'mg979/vim-visual-multi', {'on':[]}
 " Git command
 Plug 'tpope/vim-fugitive', {'on': ['Git']}
 " Git status show
-Plug 'airblade/vim-gitgutter', {'on': ['Git']}
+Plug 'airblade/vim-gitgutter', {'on': []}
 " Git blame info
-Plug 'zivyangll/git-blame.vim', {'on': ['Git']}
+Plug 'zivyangll/git-blame.vim', {'on': []}
 " c/cpp debug
 Plug 'puremourning/vimspector', {'on': []}
 " 快速查找插件，包括查找文件，当前文件函数，模糊查找字段
@@ -175,8 +178,9 @@ function! ConfigureDelayedPlugin()
     let g:vmt_auto_update_on_save = 0
     let g:vmt_list_item_char = '-'
     function! LoadMarkdownToc(function_name) abort
-      call plug#load('vim-markdown-toc')
-      call s:SafeReplayFileTypeEvent()
+      if plug#load('vim-markdown-toc') || !exists(a:function_name)
+        call s:SafeReplayFileTypeEvent()
+      endif
       if !exists(a:function_name)
         throw 'vim-markdown-toc did not define ' . a:function_name
       endif
@@ -764,8 +768,15 @@ function! ConfigureDelayedPlugin()
   vmap [a <Plug>(coc-codeaction-selected)
   nmap [l <Plug>(coc-codeaction-line)
   nmap [o <Plug>(coc-diagnostic-info)
-  noremap [b :<C-u>call CocActionAsync('diagnosticToggleBuffer')<CR>
-  noremap [g :<C-u>call CocActionAsync('diagnosticToggle', 1)<CR>
+  function! s:ToggleBufferDiagnostics() abort
+    " After a global toggle, Coc can enable a buffer without redrawing its signs.
+    let l:buf = bufnr()
+    call CocActionAsync('diagnosticToggleBuffer', l:buf, {err, res ->
+          \ empty(err) && !getbufvar(l:buf, 'coc_diagnostic_disable', 1)
+          \ ? CocActionAsync('diagnosticRefresh', l:buf) : 0})
+  endfunction
+  noremap [b :<C-u>call <SID>ToggleBufferDiagnostics()<CR>
+  noremap [g :<C-u>call CocActionAsync('diagnosticToggle')<CR>
   noremap [h :<C-u>CocCommand document.toggleInlayHint<CR>
   " Mirror the tab-jump and diagnostic maps so '[' shows tc/td/ti/kd/ke/jd/je
   " with working commands (see s:MirrorFlatWhichKeyEntries).
@@ -869,7 +880,10 @@ function! ConfigureDelayedPlugin()
     endif
   endfunction
   " Highlight the symbol and its references when holding the cursor
-  augroup Coc_Group | autocmd! | autocmd CursorHold * call CocActionAsync('highlight') | augroup END
+  augroup Coc_Group
+    autocmd!
+    autocmd CursorHold * if get(b:, 'coc_enabled', 1) && exists('*CocActionAsync') | call CocActionAsync('highlight') | endif
+  augroup END
   hi sym_hilight guifg=White guibg=Black " Used in coc_settings.json"
   function! GetSelectedContent()
     return join(getregion(getpos("'<"), getpos("'>"), {'type': visualmode()}), ' ')
@@ -899,6 +913,9 @@ function! ConfigureDelayedPlugin()
           \ 'qml': {'left': '//'},
           \ 'icl': {'left': '//'},
           \ 'pdl': {'left': '#'},
+          \ 'sdc': {'left': '#'},
+          \ 'xdc': {'left': '#'},
+          \ 'upf': {'left': '#'},
           \ 'stil': {'left': '/*', 'right': '*/'}
           \ } " Use custom delimiers  to comment source codes.
   let g:NERDCreateDefaultMappings = 0
@@ -980,25 +997,8 @@ function! ConfigureDelayedPlugin()
     nnoremap <silent><buffer> <LocalLeader>kc :call <SID>SearchVimComment("bW")<CR>
     xnoremap <silent><buffer> <LocalLeader>kc :<C-U>call <SID>SearchVimComment("bW", 1)<CR>
   endfunction
-  function! ConfigureLargeFileBuffer() abort
-    let l:name = expand('<afile>')
-    if empty(l:name)
-      let l:name = bufname('%')
-    endif
-    " getfsize() returns -1 (missing) and 0 (directory); both are <= the limit.
-    if empty(l:name) || getfsize(l:name) <= get(g:, 'large_file_bytes', 1024 * 1024)
-      return
-    endif
-    setlocal nowrap nolist nocursorline
-    let b:matchup_matchparen_enabled = 0
-  endfunction
   augroup Vim-Matchup_Group
     autocmd!
-    " --------------------------------------------------------------------------
-    " 3. 大文件 / 特定 ft 按 buffer 关 matchparen（可选但推荐）
-    " --------------------------------------------------------------------------
-    " C/C++ files > 1 MB，嵌套模板 rainbow 已经在烧了，matchparen 也别添乱
-    autocmd BufReadPre * call ConfigureLargeFileBuffer()
     autocmd FileType vim call ConfigureVimNavigationKeyMaps()
   augroup END
   " The startup buffer's FileType event predates this delayed setup.
@@ -1008,7 +1008,7 @@ function! ConfigureDelayedPlugin()
     call plug#load('vim-matchup')
     call s:SafeReplayFileTypeEvent()
     for l:win in getwininfo()
-      call win_execute(l:win.winid, 'silent! call ConfigureLargeFileBuffer()')
+      call win_execute(l:win.winid, 'call ConfigureLargeFileBuffer()')
     endfor
     let s:matchup_replayed = 1
   endif
@@ -1462,20 +1462,22 @@ function! ConfigureManualLoadPlugin()
   let g:bookmark_auto_save = 1
   " Save bookmarks to $HOME/.vim/.vim-bookmarks or /home/$SUDO_USER/.vim/.vim-bookmarks
   let g:bookmark_save_per_working_dir = 1
-  function! g:BMWorkDirFileLocation()
+  function! g:BMWorkDirFileLocation() abort
     let l:bookmark_root_location = s:UserHome().'/.vim/.vim-bookmarks'
     let l:bookmark_path = l:bookmark_root_location.GetCurrentBufferDirectory()
     let l:bookmark_file = simplify(l:bookmark_path.'/'.expand('%:t').'.bookmarks')
-    if !isdirectory(l:bookmark_path)
-      call mkdir(l:bookmark_path, 'p')
-      if !empty($SUDO_USER)
-        call system('chown -R $SUDO_USER:$SUDO_USER '.shellescape(l:bookmark_root_location))
-      endif
-    endif
     if getftype(l:bookmark_file) ==# ''
-      call writefile([], l:bookmark_file)
-      if !empty($SUDO_USER)
-        call system('chown $SUDO_USER:$SUDO_USER '.shellescape(l:bookmark_file))
+      if empty($SUDO_USER)
+        call mkdir(l:bookmark_path, 'p')
+        call writefile([], l:bookmark_file)
+      else
+        " Create only the missing path as the invoking user. Leave existing owners alone.
+        let l:as_user = 'sudo -n -u ' . shellescape($SUDO_USER) . ' -- '
+        call system(l:as_user . 'mkdir -p -- ' . shellescape(l:bookmark_path)
+              \ . ' && ' . l:as_user . 'touch -- ' . shellescape(l:bookmark_file))
+        if v:shell_error
+          throw 'Could not create bookmark file: ' . l:bookmark_file
+        endif
       endif
     endif
     return l:bookmark_file
@@ -1552,8 +1554,11 @@ function! ConfigureManualLoadPlugin()
     map <Leader>gf <Plug>(GitGutterFold)
     noremap <Leader>gb :<C-u>call gitblame#echo()<CR>
     normal! ms
-    call plug#load('vim-fugitive', 'vim-gitgutter', 'git-blame.vim')
-    call s:SafeReplayFileTypeEvent()
+    " :Git may already have loaded the plugins before this setup is first requested.
+    if plug#load('vim-fugitive') || !get(s:, 'git_replayed', 0)
+      call s:SafeReplayFileTypeEvent()
+      let s:git_replayed = 1
+    endif
     if !exists('*FugitiveStatusline')
       throw 'vim-fugitive did not define FugitiveStatusline()'
     endif
@@ -2108,9 +2113,15 @@ function! AppendInfo(info, column_limit, left_pad, right_pad = '')
 endfunction
 function! SetTitle()
   let l:extension = expand('%:e')
+  " Structured files cannot safely start with a decorative comment.
+  if index(['xml', 'csv', 'tsv', 'json', 'jsonc'], &filetype) >= 0 || &commentstring =~# '^<!--'
+    return
+  endif
   if &filetype=='c' || &filetype=='cpp' || l:extension=='cl'
       \ || l:extension=='cu' || l:extension=='qml'
     setlocal commentstring=//\ %s
+  elseif index(['tcl', 'sdc', 'xdc', 'upf', 'pdl'], &filetype) >= 0
+    setlocal commentstring=#\ %s
   endif
   let l:cs = &commentstring
   let l:fmt_pos = stridx(l:cs, '%s')
@@ -2190,8 +2201,22 @@ function! SetTitle()
   " 把 '" 标记一并设到末行，跳转后光标仍停在最后一行
   call setpos("'\"", [0, line('$'), 0, 0])
 endfunction
+function! ConfigureLargeFileBuffer(filename = expand('%:p')) abort
+  if empty(a:filename) || getfsize(a:filename) <= get(g:, 'large_file_bytes', 1024 * 1024)
+    return
+  endif
+  setlocal nowrap nolist nocursorline
+  let b:matchup_matchparen_enabled = 0
+  " Keep language services for ordinary source files, including large C++ and HDL.
+  if a:filename =~? '\.\%(log\|vcd\|fsdb\|vpd\|fst\|netlist\.s\?v\)$'
+    let b:coc_enabled = 0
+  endif
+endfunction
 augroup Local_Autocmd_Group
   autocmd!
+  " Only Fugitive owns the :Git trigger so manual loading cannot delete its command.
+  autocmd User vim-fugitive call plug#load('vim-gitgutter', 'git-blame.vim')
+  autocmd BufReadPre * call ConfigureLargeFileBuffer(expand('<afile>:p'))
   autocmd FileType * call SetIndent()
   autocmd BufNewFile * call SetTitle()
   " Disable automatic word wrap which is enabled by filetype plugin indent on
@@ -2202,6 +2227,7 @@ augroup END
 
 
 
+noremap <LocalLeader>w :<C-u>w<CR>
 function! SetGeneralKeyMaps()
   noremap <LocalLeader>a :<C-u>call AutoWrap()<CR>
   function! AutoWrap()
@@ -2580,7 +2606,6 @@ function! SetGeneralKeyMaps()
   noremap <M-q> :<C-u>call QuitWin()<CR>
   inoremap <M-q> <C-o>:call QuitWin()<CR>
   tnoremap <M-q> <C-w>:call QuitWin()<CR>
-  noremap <LocalLeader>w :<C-u>w<CR>
   noremap <M-S-h> :<C-u>call MoveTabH()<CR>
   noremap <M-S-l> :<C-u>call MoveTabL()<CR>
   inoremap <M-S-h> <C-o>:call MoveTabH()<CR>
@@ -2807,3 +2832,13 @@ if exists('s:coc_timer_id')
   call timer_stop(s:coc_timer_id)
 endif
 let s:coc_timer_id = timer_start(333,'CocTimerStart')
+" Only an explicit early compile needs the delayed commands immediately.
+if !exists('*CompileAndExecute')
+  function! s:StartupCompile(action) abort
+    call timer_stop(s:coc_timer_id)
+    call CocTimerStart(s:coc_timer_id)
+    call call(a:action, [])
+  endfunction
+  noremap <LocalLeader><F2> :<C-u>call <SID>StartupCompile('CompileAndExecute')<CR>
+  noremap <Leader><F2> :<C-u>call <SID>StartupCompile('CompileCommand')<CR>
+endif
