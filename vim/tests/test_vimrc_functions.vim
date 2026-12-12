@@ -842,6 +842,26 @@ function! s:NativeHelpers() abort
   call assert_equal(['hard break  ', 'soft break', '', 'mixed', 'break  '], getline(1, '$'),
         \ 'clean mixed whitespace in one pass and keep Markdown hard breaks')
 
+  enew!
+  setlocal filetype=make noexpandtab tabstop=4
+  let l:make = ['all:', '    ifeq (yes,yes)', "\t@echo ready", '    endif']
+  call setline(1, l:make + ['    next:  '])
+  call RetabAndDeleteTraillingUselessChars()
+  call assert_equal(l:make + ['    next:'], getline(1, '$'), 'keep Make directives and targets out of recipes')
+
+  enew!
+  call setline(1, ['before', '', '  ', 'after'])
+  let l:clipboard = &clipboard
+  try
+    set clipboard=
+    call setreg('"', 'last yank')
+    call DeleteBlankLine()
+    call assert_equal(['before', 'after'], getline(1, '$'))
+    call assert_equal('last yank', getreg('"'), 'deleting blank lines keeps the unnamed register')
+  finally
+    let &clipboard = l:clipboard
+  endtry
+
   " Catch byte slicing and ignored line/block/exclusive selection modes.
   enew
   call setline(1, ['αβγ', 'abcde'])
@@ -1292,7 +1312,20 @@ function! s:BuildRoutingIgnoresFilenames() abort
       let g:build_command = ''
       call CompileCommand()
       call assert_equal('', g:build_command, 'a path containing bear must not enable standalone header compilation')
+      call writefile([''], l:root . '/kernel.cuh')
+      execute 'edit ' . fnameescape(l:root . '/kernel.cuh')
+      setlocal filetype=cuda
+      for l:action in ['CompileCommand', 'CompileAndExecute']
+        let g:build_command = ''
+        call call(function(l:action), [])
+        call assert_equal('', g:build_command, l:action . ' skips standalone CUDA headers')
+      endfor
       call writefile([''], l:root . '/Makefile')
+      call CompileCommand()
+      call assert_match(s:build_prefix . 'make -j12', g:build_command, 'CUDA headers still build the project')
+      execute 'edit ' . fnameescape(l:root . '/main.h')
+      setlocal filetype=c
+      let g:build_command = ''
       call CompileCommand()
       call assert_match(s:build_prefix . 'make -j12', g:build_command,
             \ 'a real project build still compiles from a header')

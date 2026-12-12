@@ -158,6 +158,10 @@ endfunction
 
 function! s:CocSettings() abort
   let l:cfg = json_decode(join(readfile(s:repo . '/coc-settings.json'), "\n"))
+  call assert_equal('<Plug>(coc-codeaction-refactor-selected)', maparg('[f', 'x'))
+  call assert_equal('<Plug>(coc-refactor)', maparg('[f', 'n'))
+  call assert_equal(95, get(l:cfg, 'snippets.priority', 90))
+  call assert_equal('S', get(l:cfg, 'snippets.shortcut', ''))
   call assert_false(get(l:cfg, 'workspace.workspaceFolderCheckCwd', 1), 'cwd cannot override nearer markers')
   let l:bottom_up = get(l:cfg, 'workspace.bottomUpFiletypes', [])
   for l:ft in ['c', 'cpp', 'verilog', 'systemverilog', 'python']
@@ -332,6 +336,10 @@ function! s:HeaderWidth() abort
 endfunction
 
 function! s:HeaderFileKinds() abort
+  execute 'edit! ' . fnameescape(s:fixtures . '/example.vim')
+  call assert_equal(repeat('"', 80), getline(1), 'Vim comment border excludes the format placeholder')
+  call assert_match('^""".*File Name: example.vim.*"""$', getline(2))
+
   " Catch changed extension checks dropping shebangs, comments, or includes.
   for [l:name, l:filetype, l:comment, l:shebang, l:tail] in [
         \ ['header.h', 'cpp', '// %s', '', ['#pragma once', '#include <iostream>']],

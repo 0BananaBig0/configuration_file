@@ -755,7 +755,7 @@ function! ConfigureDelayedPlugin()
   nmap [d <Plug>(coc-definition)
   noremap [td :<C-u>call CocActionAsync('jumpDefinition', 'tabe')<CR>
   nmap [f <Plug>(coc-refactor)
-  vmap [f <Plug>(coc-refactor-selected)
+  xmap [f <Plug>(coc-codeaction-refactor-selected)
   nmap [i <Plug>(coc-implementation)
   noremap [ti :<C-u>call CocActionAsync('jumpImplementation', 'tabe')<CR>
   nmap [je <Plug>(coc-diagnostic-next-error)
@@ -2157,7 +2157,11 @@ function! SetTitle()
     let l:left_pad = l:left . ' '
     let l:right_pad = ' ' . l:right
   else
-    let l:left_pad = strpart(l:cs, 0, 2) . l:cs[0]
+    " A one-character prefix can be followed immediately by the %s placeholder.
+    let l:prefix = strpart(l:cs, 0, l:fmt_pos)
+    let l:edge = strcharpart(l:prefix, 0, 1)
+    let l:corner = strchars(l:prefix) > 1 ? strcharpart(l:prefix, 1, 1) : l:edge
+    let l:left_pad = l:edge . l:corner . l:edge
     let l:right_pad = l:left_pad
   endif
   if &filetype=='sh'
@@ -2176,9 +2180,9 @@ function! SetTitle()
           \ .repeat(l:left[-1:], l:column_limit - strdisplaywidth(l:left) - strdisplaywidth(l:right))
           \ .l:right
   else
-    let l:top_and_bottom = strpart(l:cs, 0, 2)
-          \ .repeat(l:cs[0], l:column_limit - 4)
-          \ .l:cs[1].l:cs[0]
+    let l:top_and_bottom = l:edge . l:corner
+          \ .repeat(l:edge, l:column_limit - 4)
+          \ .l:corner . l:edge
   endif
   if &filetype=='sh' || &filetype=='csh' || &filetype=='perl' || &filetype=='tcl'
     call append('$', l:top_and_bottom)
@@ -2443,6 +2447,9 @@ function! SetGeneralKeyMaps()
     endfor
     let a:build_info.project = 0
     if &filetype=='cuda'
+      if expand('%:e') ==? 'cuh'
+        return ''
+      endif
       return ' cd '.shellescape(l:cur_file_path, 1).' && nvcc -g '.shellescape(expand('%:t'), 1).' -o '
           \ .shellescape(expand('%:t:r').'.exe', 1)
     elseif &filetype=='verilog' || &filetype=='systemverilog'
@@ -2567,17 +2574,16 @@ function! SetGeneralKeyMaps()
       call setpos('.', [0, l:line_num, l:col_num, 0])
       normal! m"
     endif
-    g/^\s*$/d
+    g/^\s*$/delete _
     normal! `"
   endfunction
   noremap <LocalLeader><F7> :<C-u>call RetabAndDeleteTraillingUselessChars()<CR>
   noremap <LocalLeader>u :<C-u>nohlsearch<CR>
   function! RetabAndDeleteTraillingUselessChars()
     normal! ms
-    if has('patch-9.1.1544')
+    " Make distinguishes space-indented directives from tab-prefixed recipes.
+    if &filetype !=# 'make'
       %retab! -indentonly
-    elseif &l:expandtab
-      keeppatterns %s/^\s*\t\s*/\=repeat(' ', indent('.'))/e
     endif
     if &filetype ==# 'markdown'
       " Two trailing spaces after text mark a hard line break.
