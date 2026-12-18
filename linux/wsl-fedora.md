@@ -96,7 +96,7 @@ pipx install cppman
 pipx install fonttools
 pipx install sphinx
 pipx inject sphinx sphinx-rtd-theme      # ← theme must live in sphinx's own venv
-cargo install du-dust bottom cargo-cache asm-lsp eza --locked
+cargo install du-dust bottom cargo-cache asm-lsp eza ltop --locked
 
 # also for root
 yarn config set registry https://registry.npmmirror.com/ --global  && \
