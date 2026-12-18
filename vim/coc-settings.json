@@ -76,7 +76,9 @@
             "trace.server": "off"
         }
     },
-    "workspace.bottomUpFiletypes": ["*"],
+    "workspace.bottomUpFiletypes": [
+        "*"
+    ],
     "workspace.workspaceFolderCheckCwd": false,
     "workspace.rootPatterns": [
         ".git",
@@ -102,10 +104,7 @@
         "--pch-storage=memory"
     ],
     "dialog.floatHighlight": "sym_hilight",
-    "diagnostic.enable": true,
-    "[markdown]": {
-        "diagnostic.enable": false
-    },
+    "diagnostic.enable": false,
     "diagnostic.errorSign": "🌪",
     "diagnostic.hintSign": "💡",
     "diagnostic.infoSign": "📄",
