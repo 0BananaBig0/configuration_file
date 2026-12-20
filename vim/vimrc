@@ -88,6 +88,8 @@ Plug 'vim-python/python-syntax', {'for': ['python']}
 Plug 'artoj/qmake-syntax-vim', {'for': ['qmake']}
 " Highlight icl-pdl syntax
 Plug '0BananaBig0/icl_toolsets', {'rtp': 'vim-icl-pdl-modern', 'for': ['icl', 'pdl']}
+" Highlight stil syntax
+Plug '0BananaBig0/vim-stil-highlight', {'for': ['stil']}
 " Vim快捷键管理和提示插件, Delay-load
 Plug 'liuchengxu/vim-which-key', {'on': []}
 " 补全插件, 动态检测语法插件, 可鼠标停留显示信息, Delay-load
