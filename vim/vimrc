@@ -70,6 +70,13 @@ let g:python_highlight_file_headers_as_comments = 1
 
 
 
+" Vim-verilog-instance setting
+let g:verilog_instance_skip_last_coma = 1
+let g:verilog_instance_keep_comments = 1
+let g:verilog_instance_keep_empty_lines = 1
+
+
+
 let g:coc_start_at_startup = 0
 call plug#begin('~/.vim/plugged')
 " Vim theme, No_Lazy
@@ -126,18 +133,9 @@ Plug 'puremourning/vimspector', {'on': []}
 Plug 'Yggdroot/LeaderF', {'on': ['Leaderf', 'LeaderfFunction', 'LeaderfBuffer', 'LeaderfFile', 'LeaderfMarks'], 'do': ':LeaderfInstallCExtension'}
 " LeaderF extension for navigate the marks
 Plug 'Yggdroot/LeaderF-marks', {'on': ['Leaderf', 'LeaderfFunction', 'LeaderfBuffer', 'LeaderfFile', 'LeaderfMarks']}
-" Verilog AUTO expansion uses verible-verilog-ls through CoC (coc-settings.json).
+" Verilog instance generation
 Plug 'antoinemadec/vim-verilog-instance', {'for': ['verilog', 'systemverilog']}
 call plug#end()
-
-let g:verilog_instance_skip_last_coma = 1
-let g:verilog_instance_keep_comments = 1
-let g:verilog_instance_keep_empty_lines = 1
-augroup VeribleAuto
-  autocmd!
-  autocmd FileType verilog,systemverilog nnoremap <silent> <buffer> <Leader>aa
-        \ :<C-u>call CocActionAsync('codeAction', 'currline', ['refactor.rewrite'])<CR>
-augroup END
 
 
 
@@ -335,9 +333,6 @@ function! ConfigureDelayedPlugin()
     call add(l:groups, ['AsyncRun', [
           \ ['<LocalLeader><F8>', 'Run asynchronous command', 'n'],
           \ ]])
-    call add(l:groups, ['AutoVerilog', [
-          \ ['<Leader>aa', 'Expand Verible AUTO', 'n'],
-          \ ]])
     call add(l:groups, ['Bookmarks', [
           \ ['<Leader>bo', 'Load bookmark plugin', 'n'],
           \ ['<Leader>bt', 'Toggle bookmark', 'n'],
@@ -374,6 +369,7 @@ function! ConfigureDelayedPlugin()
           \ ['[a', 'Code action', 'n'],
           \ ['[a', 'Code action for selection', 'x'],
           \ ['[l', 'Line code action', 'n'],
+          \ ['<Leader>aa', 'Expand Verible AUTO', 'n'],
           \ ['[n', 'Rename symbol', 'n'],
           \ ['[f', 'Refactor symbol', 'n'],
           \ ['[f', 'Refactor selection', 'x'],
@@ -691,7 +687,7 @@ function! ConfigureDelayedPlugin()
     vnoremap ] :<C-u>call <SID>ShowVisualWhichKey(']')<CR>
     let l:groups = s:shortcut_groups
     let g:leader_key_map = s:WhichKeyMap('<Leader>', {
-          \ 'a': {'name': '+Verible AUTO'},
+          \ 'a': {'name': '+COC_VERIBLE_EXPAND'},
           \ 'b': {'name': '+Bookmarks'},
           \ 'g': {'name': '+Git', 'i': {'name': '+Plugin'}},
           \ 'm': {'name': '+Markdown'},
@@ -818,6 +814,8 @@ function! ConfigureDelayedPlugin()
   nmap [a <Plug>(coc-codeaction)
   vmap [a <Plug>(coc-codeaction-selected)
   nmap [l <Plug>(coc-codeaction-line)
+  " Expand AUTO markers through verible-verilog-ls (coc-settings.json).
+  nnoremap <silent> <Leader>aa :<C-u>call CocActionAsync('codeAction', 'currline', ['refactor.rewrite'])<CR>
   nmap [o <Plug>(coc-diagnostic-info)
   function! s:ToggleBufferDiagnostics() abort
     " After a global toggle, Coc can enable a buffer without redrawing its signs.

@@ -498,12 +498,12 @@ function! s:CheatsheetCategories() abort
     let l:winid = popup_list()[0]
     call assert_false(has_key(g:quickui_cheatsheet_folded, 'obsolete'), 'opening resets old fold state')
     let l:grid = [
-          \ ['[a]+ AsyncRun', '[b]+ AutoVerilog', '[c]+ Bookmarks', '[d]+ Claude',
-          \  '[e]+ COC', '[f]+ Codex', '[i]+ General'],
-          \ ['[m]+ Git', '[o]+ InterestingWords', '[p]+ Markdown', '[s]+ NERDCommenter',
-          \  '[t]+ NERDTree', '[u]+ Pi Agent', '[v]+ QuickUI'],
-          \ ['[w]+ Search', '[y]+ TigerVNC', '[0]+ Vimspector', '[1]+ Vista',
-          \  '[2]+ VisualMulti', '[3]+ WhichKey'],
+          \ ['[a]+ AsyncRun', '[b]+ Bookmarks', '[c]+ Claude', '[d]+ COC',
+          \  '[e]+ Codex', '[f]+ General', '[i]+ Git'],
+          \ ['[m]+ InterestingWords', '[o]+ Markdown', '[p]+ NERDCommenter',
+          \  '[s]+ NERDTree', '[t]+ Pi Agent', '[u]+ QuickUI', '[v]+ Search'],
+          \ ['[w]+ TigerVNC', '[y]+ Vimspector', '[0]+ Vista',
+          \  '[1]+ VisualMulti', '[2]+ WhichKey'],
           \ ]
     let l:expected = []
     for l:row in l:grid
@@ -519,6 +519,10 @@ function! s:CheatsheetCategories() abort
       call assert_false(g:quickui_cheatsheet_folded[l:name], l:name . ' unfolds with its key')
       call assert_true(index(getbufline(winbufnr(l:winid), 1, '$'),
             \ '[' . l:key . '] ' . l:name . ': [-]') >= 0, l:name . ' renders when unfolded')
+      if l:name ==# 'COC'
+        call assert_match('<Leader>aa \[N\]\s\+Expand Verible AUTO',
+              \ join(getbufline(winbufnr(l:winid), 1, '$'), "\n"))
+      endif
       call QuickuiKeyMapCheatsheetFilter(l:winid, l:key)
       call assert_true(g:quickui_cheatsheet_folded[l:name], l:name . ' folds with the same key')
     endfor

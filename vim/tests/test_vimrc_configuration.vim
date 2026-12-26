@@ -651,9 +651,11 @@ function! s:ShortcutHelp() abort
   setlocal filetype=vim
   let l:local_map = call(function('<SNR>' . s:vimrc_sid . '_LocalWhichKeyMap'), ['n'])
   " Keep each plugin's own shortcut descriptions and hierarchy.
+  call assert_equal('+COC_VERIBLE_EXPAND', g:leader_key_map.a.name)
   call assert_equal('Expand Verible AUTO', g:leader_key_map.a.a)
   call assert_false(has_key(g:leader_key_map.a, 'p'))
-  call assert_equal('', maparg('\aa', 'n'), 'Verible shortcut stays out of Vim buffers')
+  call assert_equal(0, get(maparg('\aa', 'n', 0, 1), 'buffer', -1),
+        \ 'AUTO uses a global mapping like the other CoC actions')
   for l:key in ['ai', 'app', 'apv', 'ar', 'aw', 'ad']
     call assert_equal('', maparg('\' . l:key, 'n'), 'retired generator ' . l:key)
   endfor
