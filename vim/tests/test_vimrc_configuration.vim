@@ -43,18 +43,28 @@ function! s:ManualConfigurationReload() abort
 endfunction
 
 function! s:FiletypeLoading() abort
-  call assert_false(exists('*g:AutoArg'), 'Verilog plugins stay lazy at startup')
-  call assert_false(exists(':VerilogInstance'))
+  call assert_false(has_key(g:plugs, 'automatic-verilog'))
+  call assert_match('antoinemadec/vim-verilog-instance\%(\.git\)\?$',
+        \ g:plugs['vim-verilog-instance'].uri)
+  call assert_equal(['verilog', 'systemverilog'], g:plugs['vim-verilog-instance'].for)
+  call assert_false(exists(':VerilogInstance'), 'instance plugin stays lazy at startup')
   call writefile(['module first; endmodule'], s:fixtures . '/first.sv')
   execute 'edit! ' . fnameescape(s:fixtures . '/first.sv')
   call assert_equal('systemverilog', &filetype)
-  call assert_true(exists('*g:AutoArg'), 'SystemVerilog loads automatic-verilog first')
+  call assert_match('\VCocActionAsync(''codeAction'', ''currline'', [''refactor.rewrite''])',
+        \ maparg('\aa', 'n'))
   call assert_true(exists(':VerilogInstance'), 'SystemVerilog loads vim-verilog-instance first')
+  call assert_equal([1, 1, 1], [g:verilog_instance_skip_last_coma,
+        \ g:verilog_instance_keep_comments, g:verilog_instance_keep_empty_lines])
+  call setline(1, ['input clk, // clock', '', 'output ack'])
+  1,3VerilogInstance
+  call assert_equal(['.clk (clk),  // clock', '', '.ack (ack)'], getline(1, '$'))
   " The explicit *.v override also applies to files with Coq content.
   call writefile(['Definition answer := 42.'], s:fixtures . '/coq.v')
   execute 'edit! ' . fnameescape(s:fixtures . '/coq.v')
   call assert_equal('verilog', &filetype)
-  call assert_match('/automatic-verilog', &runtimepath)
+  call assert_match('refactor\.rewrite', maparg('\aa', 'n'))
+  call assert_match('/vim-verilog-instance', &runtimepath)
   call mkdir(s:fixtures . '/include', 'p')
   let l:loaded = stridx(&runtimepath, '/vim-c-cpp-modern') >= 0
   call writefile(['ordinary content'], s:fixtures . '/include/existing')
@@ -197,13 +207,14 @@ function! s:CocSettings() abort
   call assert_notmatch('1364-2005', l:sv['systemverilog.launchConfiguration'])
   call assert_match('\<vh\>', join(l:sv['systemverilog.includeIndexing']))
   call assert_false(empty(l:sv['systemverilog.excludeIndexing']))
+  call assert_equal('verible-verilog-ls', l:cfg.languageserver.verible.command)
+  call assert_equal(['systemverilog', 'verilog'], l:cfg.languageserver.verible.filetypes)
   let l:disabled = get(l:cfg.languageserver.verible, 'disabledFeatures', [])
+  call assert_equal(-1, index(l:disabled, 'codeAction'))
   call assert_true(index(l:disabled, 'definition') >= 0)
   call assert_true(index(l:disabled, 'documentSymbol') >= 0)
   call assert_equal(-1, index(l:disabled, 'references'))
-  call assert_true(l:cfg['diagnostic.enable'])
-  call assert_false(get(get(l:cfg, '[markdown]', {}), 'diagnostic.enable', 1),
-        \ 'Markdown diagnostics start hidden independently of the global default')
+  call assert_equal(v:false, l:cfg['diagnostic.enable'], 'global diagnostics start disabled')
   call assert_false(get(l:cfg['markdownlint.config'].MD013, 'code_blocks', 1))
   call assert_false(get(l:cfg, 'suggest.triggerAfterInsertEnter', 0))
   call assert_equal(18, l:cfg['suggest.maxCompleteItemCount'])
@@ -640,7 +651,12 @@ function! s:ShortcutHelp() abort
   setlocal filetype=vim
   let l:local_map = call(function('<SNR>' . s:vimrc_sid . '_LocalWhichKeyMap'), ['n'])
   " Keep each plugin's own shortcut descriptions and hierarchy.
-  call assert_equal('Generate parameters', g:leader_key_map.a.p.p)
+  call assert_equal('Expand Verible AUTO', g:leader_key_map.a.a)
+  call assert_false(has_key(g:leader_key_map.a, 'p'))
+  call assert_equal('', maparg('\aa', 'n'), 'Verible shortcut stays out of Vim buffers')
+  for l:key in ['ai', 'app', 'apv', 'ar', 'aw', 'ad']
+    call assert_equal('', maparg('\' . l:key, 'n'), 'retired generator ' . l:key)
+  endfor
   call assert_equal('Load Git plugins', g:leader_key_map.g.i.t)
   call assert_equal('Restore editor appearance', g:leader_key_map.p.e.r)
   call assert_equal('Clear all word highlights', g:leader_key_map.w.H)
