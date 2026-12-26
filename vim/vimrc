@@ -126,10 +126,18 @@ Plug 'puremourning/vimspector', {'on': []}
 Plug 'Yggdroot/LeaderF', {'on': ['Leaderf', 'LeaderfFunction', 'LeaderfBuffer', 'LeaderfFile', 'LeaderfMarks'], 'do': ':LeaderfInstallCExtension'}
 " LeaderF extension for navigate the marks
 Plug 'Yggdroot/LeaderF-marks', {'on': ['Leaderf', 'LeaderfFunction', 'LeaderfBuffer', 'LeaderfFile', 'LeaderfMarks']}
-" Verilog
-Plug 'HonkW93/automatic-verilog', {'for': ['verilog', 'systemverilog']}
-Plug '0BananaBig0/vim-verilog-instance', {'for': ['verilog', 'systemverilog']}
+" Verilog AUTO expansion uses verible-verilog-ls through CoC (coc-settings.json).
+Plug 'antoinemadec/vim-verilog-instance', {'for': ['verilog', 'systemverilog']}
 call plug#end()
+
+let g:verilog_instance_skip_last_coma = 1
+let g:verilog_instance_keep_comments = 1
+let g:verilog_instance_keep_empty_lines = 1
+augroup VeribleAuto
+  autocmd!
+  autocmd FileType verilog,systemverilog nnoremap <silent> <buffer> <Leader>aa
+        \ :<C-u>call CocActionAsync('codeAction', 'currline', ['refactor.rewrite'])<CR>
+augroup END
 
 
 
@@ -328,13 +336,7 @@ function! ConfigureDelayedPlugin()
           \ ['<LocalLeader><F8>', 'Run asynchronous command', 'n'],
           \ ]])
     call add(l:groups, ['AutoVerilog', [
-          \ ['<Leader>ai', 'Generate instance', 'n'],
-          \ ['<Leader>aa', 'Generate arguments', 'n'],
-          \ ['<Leader>app', 'Generate parameters', 'n'],
-          \ ['<Leader>apv', 'Generate parameter values', 'n'],
-          \ ['<Leader>ar', 'Generate registers', 'n'],
-          \ ['<Leader>aw', 'Generate wires', 'n'],
-          \ ['<Leader>ad', 'Generate definition', 'n'],
+          \ ['<Leader>aa', 'Expand Verible AUTO', 'n'],
           \ ]])
     call add(l:groups, ['Bookmarks', [
           \ ['<Leader>bo', 'Load bookmark plugin', 'n'],
@@ -689,7 +691,7 @@ function! ConfigureDelayedPlugin()
     vnoremap ] :<C-u>call <SID>ShowVisualWhichKey(']')<CR>
     let l:groups = s:shortcut_groups
     let g:leader_key_map = s:WhichKeyMap('<Leader>', {
-          \ 'a': {'name': '+Automatic Verilog', 'p': {'name': '+Parameters'}},
+          \ 'a': {'name': '+Verible AUTO'},
           \ 'b': {'name': '+Bookmarks'},
           \ 'g': {'name': '+Git', 'i': {'name': '+Plugin'}},
           \ 'm': {'name': '+Markdown'},
@@ -2033,15 +2035,6 @@ function! ConfigureManualLoadPlugin()
 
 
 
-  " automatic-verilog
-  noremap <Leader>ai :call g:AutoInst(0)<ESC>
-  noremap <Leader>aa :call g:AutoArg()<ESC>
-  noremap <Leader>app :call g:AutoPara(0)<ESC>
-  noremap <Leader>apv :call g:AutoParaValue(0)<ESC>
-  noremap <Leader>ar :call g:AutoReg()<ESC>
-  noremap <Leader>aw :call g:AutoWire()<ESC>
-  noremap <Leader>ad :call g:AutoDef()<ESC>
-  " vim-verilog-instance
   " Refresh after all manual mappings are defined, including Visual actions.
   call s:MirrorVimspectorWhichKeyEntries()
 endfunction
